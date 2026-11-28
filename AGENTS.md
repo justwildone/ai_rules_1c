@@ -119,6 +119,7 @@ Load `content/rules/<name>.md` on its trigger only; routers pull companions and 
 - code, review, debug, refactor, performance, metadata work → `tooling-playbooks`, except quick-fix (see `verification-policy`)
 - `USE_EDT=true` → `edt-workflow`; several source contours → `multi-contour-search`
 - applying a configuration/extension, missing MCP validators → `designer-batch-checks`
+- own register and movements in UT postings, accounting mechanism contract → `ut-posting-mechanism`
 - UI tests → `ui-testing-tools` → QA MCP: skill `1c-qa-testing` + `qa-testclient`; web: `web-client-driving`
 - extract from ИБ → `getconfigfiles`; integrations → `integrations-add`
 - git safety/EOL → `git-safety`; 8.3/8.5 & compatibility modes → `platform-versions`
