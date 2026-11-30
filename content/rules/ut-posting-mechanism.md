@@ -1,5 +1,5 @@
 ---
-description: "UT 11 posting contract: where mechanism query texts join the common packet, phase order, pitfalls."
+description: "UT 11 posting contract: packet hooks and where they live, packet rules, extension register as a registrar, deferred re-posting, pitfalls."
 alwaysApply: false
 category: architecture
 ---
@@ -27,19 +27,34 @@ Everything above is one transaction. A mechanism never opens its own transaction
 
 ## 2. Where a mechanism's query texts enter the packet
 
-The only standard hook a mechanism can use for its own movement data is the per-document localization procedure:
+The standard hook for a mechanism's own movement data is the per-document localization procedure in the `<Документ>Локализация` common module. Its **name and signature are not universal**:
 
-`<Документ>Локализация.ДополнитьТекстыЗапросовПроведения(Запрос, ТекстыЗапроса, Регистры)`
+- `ПриобретениеТоваровУслугЛокализация.ДополнитьТекстыЗапросовПроведения(Запрос, ТекстыЗапроса, Регистры, ДокументОбъект)` — four parameters;
+- `ВводОстатковЛокализация.ВводОстатковДополнитьТекстыЗапросовПроведения(Запрос, ТекстыЗапроса, Регистры)` — three;
+- `ВводОстатковЛокализация.ВводОстатковТоваровДополнитьТекстыЗапросовПроведения(Запрос, ТекстыЗапроса, Регистры)` — same shared module, document-prefixed name.
+
+Take the exact name and signature from the module source; do not build them from a template. `cfe-patch-method` reads the signature from the configuration. The interceptor is `&После("<точное имя процедуры>")`.
 
 - It is called by the document's manager module **before** `ИнициализироватьДанныеДокументаДляПроведения`, so appended texts are part of the executed packet.
-- `ТекстыЗапроса` is a **parameter**, not a local variable — an extension interceptor `&После("ДополнитьТекстыЗапросовПроведения")` may append to it.
-- Signatures differ between documents: some take a fourth parameter (`ДокументОбъект`), most take three. Take the signature from the source module, do not type it by hand — `cfe-patch-method` reads it from the configuration.
+- `ТекстыЗапроса` is a **parameter**, not a local variable — the `&После` interceptor may append to it.
 
 What does **not** work:
 
-- `&После("ДанныеДокументаДляПроведения")` — `Запрос` and `ТекстыЗапроса` are **local variables** there; annotations cannot reach them. Only `&ИзменениеИКонтроль` can, and that duplicates the whole method body.
+- `&После("ДанныеДокументаДляПроведения")` — `Запрос` and `ТекстыЗапроса` are **local variables** there; annotations cannot reach them. Only `&ИзменениеИКонтроль` can, and that duplicates the whole method body (see *When no localization call exists* below).
 - `ПроведениеДокументов.ДобавитьЗапросыСторноДвижений` — this is the reversal hook. It returns immediately for an ordinary posting (it proceeds only when the document is an `Исправление`), so it cannot carry ordinary movement texts.
 - `РасчетСебестоимостиПроведениеДокументов.ОтразитьВМеханизмеУчетаЗатратИСебестоимости` — a **UT-specific** call made from most manager modules, but not from all of them. Never assume uniformity; check the actual manager module of every document you support.
+
+### When no localization call exists
+
+A document with no `<Документ>Локализация` module of its own may still have a hook: the procedure can live in a **shared** localization module under a document-prefixed name. `ВводОстатковТоваров` has no `ВводОстатковТоваровЛокализация`, yet its manager calls `ВводОстатковЛокализация.ВводОстатковТоваровДополнитьТекстыЗапросовПроведения(...)` — an empty vendor stub that `&После` intercepts cleanly.
+
+Before concluding there is no hook, read the manager's `ДанныеДокументаДляПроведения` and look for any `…ДополнитьТекстыЗапросовПроведения` call it makes.
+
+Only when the manager calls nothing of the kind is the manager method itself the entry point:
+
+`&ИзменениеИКонтроль("ДанныеДокументаДляПроведения")` — copy the whole method and insert your call before the final `Возврат ПроведениеДокументов.ИнициализироватьДанныеДокументаДляПроведения(Запрос, ТекстыЗапроса, ДопПараметры)`. The call appends to the same `ТекстыЗапроса` list the method is about to execute.
+
+Cost to accept: the method body is duplicated in the extension, and a vendor update replaces the base method, not your copy. `cfe-patch-method -Check` (drift report against the vendor original) is the routine control, and the platform ladder in §7 verification is the final proof that the interceptor still targets an existing method.
 
 ## 3. Packet rules
 
@@ -75,18 +90,32 @@ Practical rule: build your own temporary tables with your own names (for an exte
 | `ТекстыЗапросовКонтрольДатыЗапретаПоТаблицеИзменений(Запрос)` | packet | forbidden-date control; works only for objects that have a change table (`РегистрНакопления.X.Изменения`) — an extension register usually has none |
 | `ОтразитьДвижения(ТаблицыДляДвижений, Движения, Отказ)` | after the packet | `ПроведениеДокументов.ОтразитьДвижения(ТаблицыДляДвижений, Движения, ИмяРегистра)` — sets `Записывать` and loads the ready table |
 | `ПередЗаписьюДвиженийДокумента(Документ, МенеджерВременныхТаблиц, Отказ)` | before write | last-moment adjustment; the document object is available, movement record sets still unwritten |
-| `ПослеЗаписиДвиженийДокумента(Документ, МенеджерВременныхТаблиц, Отказ)` | after write | sequence registration, restoration of dependent documents |
+| `ПослеЗаписиДвиженийДокумента(Документ, МенеджерВременныхТаблиц, Отказ)` | after write | sequence border rollback and registration only; **do not** re-post dependent documents here — see §6 *Deferred re-posting* |
 
 Registration of the mechanism itself:
 
 - `ПроведениеДокументовЛокализация.ДополнитьУчетныеМеханизмыКонфигурации(МеханизмыКонфигурации)` — `&После`, insert `ИмяМеханизма → ИмяОбщегоМодуля`.
 - `ПроведениеДокументов.УчетныеМеханизмыДокумента(МенеджерДокумента)` — `&ИзменениеИКонтроль`, add the mechanism name to the documents it serves.
+- `ПроведениеДокументов.ОбработкаУдаленияПроведенияДокумента(Документ, Отказ)` — `&После`, runs when a posting is cancelled; restore the reversed document the mechanism set aside.
+
+### Own register as a registrar
+
+An extension's accumulation register becomes movable only through the document's `RegisterRecords`: the borrowed document must list the register, otherwise `Документ.Движения.<Регистр>` does not exist and the platform has no registrar whose movements it clears.
+
+- The platform **clears the registrar's movements before every re-posting**. The mechanism must rebuild the whole movement set for the document on each posting; never append to what is already there.
+- Writing record sets directly (`Регистр.<Регистр>.СоздатьНаборЗаписей()`) is for a registrar the platform never posts — initial balances written by a data processor under a `КорректировкаРегистров`. It is not a shortcut around the packet for ordinary documents.
 
 ## 6. Locks and transactions
 
 Do **not** take `БлокировкаДанных` in the mechanism. The mechanism runs inside the posting transaction: everything read by a query at the end of the posting is already protected until the transaction ends. That is precisely why the query must run late, in the packet, and not in `ПараметрыДляПроведенияДокумента`.
 
 Consequence to accept: two documents with overlapping analytics posted concurrently may deadlock and the platform reports the lock error — this is the standard behaviour, not a defect.
+
+### Deferred re-posting
+
+`ПослеЗаписиДвиженийДокумента` still runs inside the posting transaction. Re-posting dependent documents synchronously there — the obvious way to keep a sequence — collides with UT subsystem locks («Задания к записи в прочие активы пассивы», deadlocks) and makes one posting touch an unbounded set of documents.
+
+Accepted pattern: record the earliest affected date in a border register, roll the border back, and let a background job or a manual restoration processing re-post the dependent documents outside the current transaction. The posting stays predictable; the long work and its failure handling belong to the restoration.
 
 ## 7. Pitfalls collected from practice
 
@@ -95,4 +124,7 @@ Consequence to accept: two documents with overlapping analytics posted concurren
 - **Reference fields of typed ТЧ columns** are resolved directly (`Строки.Ссылка.Склад`), so header attributes do not need a separate join when a row-level value is enough.
 - **Document date and manager** can be carried through the header temporary table (`Документ.Дата`, `Документ.Менеджер`) instead of extra query parameters — fewer parameters, one selection.
 - **`ДанныеДокументаДляПроведения` returning early** for some documents means your localization interceptor may still fire for a document whose packet you do not support; always gate by document name.
+- **Refusals and their messages.** Put correctness checks in `ОтразитьДвижения` — the packet result is available there — and refuse with `Отказ` plus `ОбщегоНазначения.СообщитьПользователю`. The caller sees only «Не удалось провести …»; the reason is in the user-message queue, read it with `ПолучитьСообщенияПользователю(Истина)`. The event log carries only the generic text.
+- **Сторно.** Do not contribute your own texts for the `Сторно` document: the standard mechanism calls `ТекстыЗапросовСторнирования` of the reversed document itself, and an extra branch duplicates every reversed movement. Return early for `Сторно` and let the standard path work.
+- **One dispatcher, one document map.** Keep a single `ДополнитьТекстыЗапросовДвижений` gate and one settings map (document name → flags such as "FIFO expense", "packet texts"), not parallel per-feature document lists. In a 26-document extension four parallel lists needed four edits per new document; the map reduced it to one line.
 - **Verification.** `cfe-validate` sees only source shape; a statement that an interceptor targets an existing method can only be answered by the platform ladder `/CheckModules` → `/CheckCanApplyConfigurationExtensions` → `/CheckConfig` (`designer-batch-checks.md`).
