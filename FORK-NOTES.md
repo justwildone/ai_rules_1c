@@ -1,13 +1,15 @@
 # Форк: локальные изменения и синхронизация
 
-Этот форк (`justwildone/ai_rules_1c`) отличается от upstream (`comol/ai_rules_1c`) минимально — один собственный файл и одна строка маршрутизации. Цель — обновляться штатным merge без конфликтов.
+Этот форк (`justwildone/ai_rules_1c`) отличается от upstream (`comol/ai_rules_1c`) минимально — два собственных файла правил, две строки маршрутизации и один пункт в upstream-файле DoD. Цель — обновляться штатным merge без конфликтов.
 
 ## Локальные изменения
 
 | Файл | Изменение |
 |---|---|
 | `content/rules/ut-posting-mechanism.md` | новое правило: контракт механизма проведения УТ 11 (пакет запросов, врезки в `…Локализация`, регистр расширения как регистратор, отложенное перепроведение, подводные камни) |
-| `AGENTS.md` | одна строка в разделе on-demand: `- own register and movements in UT postings, accounting mechanism contract → ut-posting-mechanism` |
+| `content/rules/performance-impact.md` | новое правило: оценка влияния на производительность в высоконагруженной базе — что проверять, как оценивать, какие предложения и исправления выдавать |
+| `content/rules/verification-delivery.md` | в `Full-cycle Definition of Done`: `all three` → `all four` и пункт 4 — оценка влияния на производительность по `performance-impact.md`, когда изменение затрагивает пути, растущие с объёмом данных |
+| `AGENTS.md` | две строки в разделе on-demand: `- own register and movements in UT postings, accounting mechanism contract → ut-posting-mechanism` и `- performance-sensitive changes, high-load assessment → performance-impact` |
 
 Править эти файлы локально можно свободно; места больше нигде не затронуты.
 
@@ -18,13 +20,13 @@ git fetch upstream
 git merge upstream/main        # или git pull --ff-only, если локальная ветка не расходилась
 ```
 
-- Конфликт возможен только по строке в `AGENTS.md`, если upstream тронет соседние строки списка on-demand правил. Решение: оставить свою строку `ut-posting-mechanism` на месте.
-- `content/rules/ut-posting-mechanism.md` — новый файл, upstream его не знает, конфликтов не создаёт.
+- Конфликт возможен по строкам в `AGENTS.md`, если upstream тронет соседние строки списка on-demand правил, и по пункту DoD в `verification-delivery.md`, если upstream перепишет этот раздел. Решение: оставить обе свои строки в `AGENTS.md` и пункт 4 в DoD; при переписанном разделе перенести пункт 4 в новую редакцию списка.
+- `content/rules/ut-posting-mechanism.md` и `content/rules/performance-impact.md` — новые файлы, upstream их не знает, конфликтов не создают.
 - После merge: `powershell -File install.ps1 doctor` (или соответствующая проверка установки) в целевом проекте.
 
 ## Как избавиться от локальных правок
 
-Правило общее, не проектная специфика — его стоит предложить в upstream (`comol/ai_rules_1c`) как PR. Если примут, локальный коммит снимается вместе со строкой в `AGENTS.md`, и форк обновляется без собственных изменений вообще.
+Оба правила общие, не проектная специфика — их стоит предложить в upstream (`comol/ai_rules_1c`) как PR. Если примут, локальный коммит снимается вместе со строками в `AGENTS.md` и пунктом DoD, и форк обновляется без собственных изменений вообще.
 
 ## Правила форка
 

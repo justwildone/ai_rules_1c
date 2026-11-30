@@ -50,11 +50,12 @@ Behaviour needs expected-vs-actual evidence (Gate 3a or UI), not static checks/r
 
 ## Full-cycle Definition of Done
 
-A full-cycle change is done when all three hold on the final artifact state:
+A full-cycle change is done when all four hold on the final artifact state:
 
 1. every acceptance criterion of the task has expected-vs-actual evidence — a hard-gate result, a Gate 3a check, UI confirmation where the criterion is user-visible (Soft gate D), or the rerun reproduction case;
 2. the applicable hard gates of `verification-gates.md` passed;
-3. the final review ran (Soft gate C).
+3. the final review ran (Soft gate C);
+4. when the change touches paths that scale with data volume — posting, queries, reports, batch processing, register metadata or indexes — a performance impact assessment for a high-load base is recorded per `performance-impact.md`: affected paths and scaling, optimisation proposals, what was applied and verified; unapplied proposals and unmeasured points are named.
 
 Report each criterion as `passed`, `failed`, `blocked / unverified` or `waived by user`. Only the user waives UI confirmation or review, and waiving one waives nothing else; a depth setting, `UI_TESTING=off`, a disabled reviewer subagent or a missing tool is not a waiver. Anything short of this is reported as partial work with the open criteria named. When the change runs through OpenSpec, the artifacts carry the same contract — `sdd-integrations.md → Full-cycle Definition of Done`.
 
