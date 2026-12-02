@@ -22,9 +22,9 @@
 
 - **`lite`** — синтаксис для быстрого фикса; синтаксис и анализ кода для полного цикла.
 - **`standard` — по умолчанию:** синтаксис и анализ для быстрого фикса; дополнительно MCP-ревью кода для полного цикла.
-- **`full`** — вся цепочка статических валидаторов для изменённого BSL, с увеличенным бюджетом подтверждения после исправлений.
+- **`full`** — вся цепочка статических валидаторов для изменённого BSL.
 
-Это глубина проверок, не `effort` модели и не выбор режима работы. `full` и `full-cycle` — разные настройки. Риск переводит задачу в полный цикл с бюджетом повторов `full`; набор валидаторов остаётся по выбранному уровню. Проверки XML, влияния изменений, результата в ИБ и финальное ревью выполняются по своим условиям. При явном запросе ревью на любом уровне выполняется полная цепочка для изменённого BSL — синтаксис, анализ кода и MCP-ревью. Точная матрица — [verification-policy.md](content/rules/verification-policy.md).
+Это глубина проверок, не `effort` модели и не выбор режима работы. `full` и `full-cycle` — разные настройки. Риск переводит задачу в полный цикл с проверками выбранного уровня. Во всех профилях `FIX_MAX_RETRIES` задаёт число повторов после блокирующей ошибки. Проверки XML, влияния изменений, результата в ИБ и финальное ревью выполняются по своим условиям. При явном запросе ревью на любом уровне выполняется полная цепочка для изменённого BSL — синтаксис, анализ кода и MCP-ревью. Точная матрица — [verification-policy.md](content/rules/verification-policy.md).
 
 `/sdlc status` показывает состояние; `/litemode on|off` — совместимые сокращения для `lite|standard`. Отдельной команды `/quality` сейчас нет. Ни одна из этих команд не меняет UI-политику.
 
@@ -107,21 +107,21 @@ opencode plugin marketplace install 1c-rules
 
 ## Под какие ИИ-агенты адаптированы правила
 
-**Основная целевая среда для этого набора правил — [DSH (DeepSeek Harness)](https://vibecoding1c.ru/harnesses)**, специализированная сборка для 1С (`/installdsh`). Для переносимости в другие IDE и CLI-агенты правила и команды собираются под конкретный инструмент адаптерами из `adapters/*.yaml`. Поддерживаются:
+**Основная целевая среда для этого набора правил — [DSH (DeepSeek Harness)](https://vibecoding1c.ru/harnesses)**, специализированная сборка для 1С (`/installdsh`). Для переносимости в другие IDE и CLI-агенты правила и команды собираются под конкретный инструмент адаптерами из `adapters/*.yaml`. Поддерживаются **20 адаптеров**: <!-- claim:adapter-list -->
 
 - **DeepSeek Harness** (`dsh`) читает `AGENTS.md` из корня проекта и навыки из `.dsh/skills/`. Правила, роли и сценарии находятся в `.dsh/rules-1c/`, `.dsh/agents-1c/` и `.dsh/commands-1c/`. В сборке для 1С их разворачивает команда `/rules1c deploy`.
-- **Cursor** (`.cursor/rules/`, `.cursor/agents/`, `.cursor/commands/`, `.cursor/skills/`)
-- **Claude Code** (`.claude/rules-1c/`, `.claude/agents/`, `.claude/commands/`)
-- **OpenAI Codex** (`.codex/rules/`, `.codex/agents/`, `.codex/config.toml`; навыки и команды — навыками в `.agents/skills/`, команда вызывается как `$checkmcp`; `update` убирает прежние `~/.codex/prompts/` и `.codex/skills/`, кроме изменённых вами; рядом с Kimi Code, Pi и Command Code, которые тоже читают `.agents/skills/`, навыки и команды ставятся туда один раз для всех)
-- **OpenCode** (`.opencode/command/`)
-- **Kilo Code** (`.kilo/rules-1c/` for on-demand rules referenced by `AGENTS.md`, `.kilo/commands/`, `.kilo/agents/`, `.kilo/skills/`)
-- **Kimi Code CLI** (`.kimi-code/rules-1c/`, `.kimi-code/agents/`, `.kimi-code/skills/`, `.kimi-code/mcp.json`; slash-команды доступны через Skills/Plugins Kimi)
-- **Qwen Code** (`.qwen/rules-1c/`, `.qwen/agents/`, `.qwen/commands/`, `.qwen/skills/`; MCP в `.qwen/settings.json` под `mcpServers` с `httpUrl`; entry stub `QWEN.md` → `AGENTS.md`)
-- **Command Code** (`.commandcode/rules-1c/`, `.commandcode/agents/`, `.commandcode/commands/`, `.commandcode/skills/`; MCP в корневом `.mcp.json`, общий с Claude Code)
-- **Cline** (`.cline/rules-1c/`, `.cline/agents/`, `.cline/skills/`; MCP только глобальный — установщик проектный MCP не пишет; **не** кладёт on-demand правила в `.clinerules/`, чтобы не раздувать контекст)
+- **Cursor** (`cursor`; `.cursor/rules/`, `.cursor/agents/`, `.cursor/commands/`, `.cursor/skills/`)
+- **Claude Code** (`claude-code`; `.claude/rules-1c/`, `.claude/agents/`, `.claude/commands/`)
+- **OpenAI Codex** (`codex`; `.codex/rules/`, `.codex/agents/`, `.codex/config.toml`; навыки и команды — навыками в `.agents/skills/`, команда вызывается как `$checkmcp`; `update` убирает прежние `~/.codex/prompts/` и `.codex/skills/`, кроме изменённых вами; рядом с Kimi Code, Pi и Command Code, которые тоже читают `.agents/skills/`, навыки и команды ставятся туда один раз для всех)
+- **OpenCode** (`opencode`; `.opencode/command/`)
+- **Kilo Code** (`kilocode`; `.kilo/rules-1c/` for on-demand rules referenced by `AGENTS.md`, `.kilo/commands/`, `.kilo/agents/`, `.kilo/skills/`)
+- **Kimi Code CLI** (`kimi`; `.kimi-code/rules-1c/`, `.kimi-code/agents/`, `.kimi-code/skills/`, `.kimi-code/mcp.json`; slash-команды доступны через Skills/Plugins Kimi)
+- **Qwen Code** (`qwen`; `.qwen/rules-1c/`, `.qwen/agents/`, `.qwen/commands/`, `.qwen/skills/`; MCP в `.qwen/settings.json` под `mcpServers` с `httpUrl`; entry stub `QWEN.md` → `AGENTS.md`)
+- **Command Code** (`command-code`; `.commandcode/rules-1c/`, `.commandcode/agents/`, `.commandcode/commands/`, `.commandcode/skills/`; MCP в корневом `.mcp.json`, общий с Claude Code)
+- **Cline** (`cline`; `.cline/rules-1c/`, `.cline/agents/`, `.cline/skills/`; MCP только глобальный — установщик проектный MCP не пишет; **не** кладёт on-demand правила в `.clinerules/`, чтобы не раздувать контекст)
 - **ZCode** (`zcode`; `.zcode/rules-1c/`, `.zcode/agents/`, `.zcode/commands/`, `.zcode/skills/`; MCP — `.zcode/config.json`, ключ `mcp.servers`; проверено по исходникам ZCode v3.14.3)
 - **MiMo Code** (`mimocode`; `.mimocode/rules-1c/`, `.mimocode/agents/`, `.mimocode/commands/`, `.mimocode/skills/`; MCP — корневой `mimocode.json`, ключ `mcp`)
-- **Pi** (`.pi/rules-1c/`, `.pi/prompts/` для команд, `.pi/skills/`; без субагентов и без MCP — у Pi нет встроенного MCP)
+- **Pi** (`pi`; `.pi/rules-1c/`, `.pi/prompts/` для команд, `.pi/skills/`; без субагентов и без MCP — у Pi нет встроенного MCP)
 - **GitHub Copilot** (`copilot`; `.github/rules-1c/`, `.github/agents/*.agent.md`, `.github/prompts/*.prompt.md`, `.github/skills/`, entry stub `.github/copilot-instructions.md`, MCP в `.vscode/mcp.json` под `servers`)
 - **Windsurf** (`windsurf`; `.windsurf/rules-1c/`, `.windsurf/workflows/`, `.windsurf/skills/`; MCP глобальный)
 - **Roo Code** (`roocode`; `.roo/rules-1c/`, `.roo/commands/`, `.roo/skills/`, MCP в `.roo/mcp.json` под `mcpServers`)
@@ -209,7 +209,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
   1. **Генерация кода** — `PREFIX`, `COMPANY`, `DEVELOPER`, `PLATFORM_VERSION`, `COMMENT_OPEN` / `COMMENT_CLOSE`, `NEW_OBJECTS_IN`.
   2. **ИБ, развёртывание, EDT, хранилище и UI** — `PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `INFOBASE_ROLE` (`dev|test|prod`), `IB_USER`/`IB_PASSWORD`, `EXTENSION_NAME` / `EXTENSION_NAMES`, `EXPORT_PATH`, `EXTENSIONS_PATH`, `DT_SNAPSHOT_PATH`, `RELEASE_PATH`, `LOG_PATH`, `RESULT_PATH`, `INFOBASE_PUBLISH_URL`, `UI_TESTING` (`essential` по умолчанию / `auto` / `manual` / `off`), `MCP_QA_CLIENT_VISIBLE` (видимое по умолчанию), `USE_EDT` (спрашивается только при создании `.dev.env`), `IBCMD_CONFIG`, `PLATFORM_ARGS`/`IBCMD_ARGS`, `SUPPORT_GUARD` (`deny` по умолчанию), `SUPPORT_GUARD_HOOK`, `NEW_OBJECT_POSITION` (`end` по умолчанию), `V8_XSD_PATH`, `REPOSITORY_*`.
   3. **Модели и оркестрация** — `AGENT_MODEL` (fallback, если агент не знает свою модель; `off` выключает профили; переключает `/rulesmodel`), `SUBAGENT_MODEL_CODING` / `_ANALYSIS` / `_LIGHT` (профиль по бенчу `onec-llm-bench.lovable.app`; без явного `SUBAGENT_MODEL_ANALYSIS` ревьюеры `1c-code-reviewer`/`1c-arch-reviewer` отключены), `ORCHESTRATION` (`standard` по умолчанию / `economy`, `/economymode`).
-  4. **Процесс разработки** — `CODE_OWNER` (`user` по умолчанию / `agent`, спрашивается при установке и обновлении, если ключа нет), `QUICKFIX_MAX_LINES` (40), `DEBUG_FAST_PATH` (`standard`), `VERIFICATION_DEPTH` (`standard` по умолчанию / `lite` / `full`, `/sdlc`), `CAVEMAN` (`auto` по умолчанию / `on` / `off`, `/caveman`), `METADATA_PREVIEW` (`auto` по умолчанию — только пересборка с `-Force` / `on` / `off`, `/previewmode`).
+  4. **Процесс разработки** — `CODE_OWNER` (`user` по умолчанию / `agent`, спрашивается при установке и обновлении, если ключа нет), `QUICKFIX_MAX_LINES` (40), `FIX_MAX_RETRIES=3` (число повторов после исправления ошибки, от 1 до 10), `DEBUG_FAST_PATH` (`standard`), `VERIFICATION_DEPTH` (`standard` по умолчанию / `lite` / `full`, `/sdlc`), `CAVEMAN` (`auto` по умолчанию / `on` / `off`, `/caveman`), `METADATA_PREVIEW` (`auto` по умолчанию — только пересборка с `-Force` / `on` / `off`, `/previewmode`).
   5. **Канал поддержки** — `SUPPORT_KEY`, `SUPPORT_EMAIL`, `SUPPORT_API_URL` (дописываются пустыми, не спрашиваются на установке; используются в `/support` и `/supportstatus`).
   6. **Политика инструментов** — `TOOL_*` (`auto` по умолчанию / `off` / `required` для каждого MCP/CLI-провайдера).
   Установщик создаёт `.dev.env` на `init`, автодетектирует `PLATFORM_VERSION`, `PLATFORM_PATH` и `PREFIX`, в `-NonInteractive` записывает значения по умолчанию: `USE_EDT` по дереву проекта (`true`, если есть проект EDT и нет выгрузки Конфигуратора, иначе `false`), `CODE_OWNER=user`.
@@ -244,6 +244,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 ├── openspec/                # OpenSpec-воркспейс (specs/, changes/, project.md)
 └── tools/                   # вспомогательные скрипты (refresh-openspec-bundle.ps1)
 ```
+<!-- claim:subagent-count -->
 
 ## Что появится в проекте после установки
 
@@ -371,6 +372,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 
 ### Сопутствующие скиллы
 
+- **[`1c-form-design`](content/skills/1c-form-design/SKILL.md)** помогает расположить поля управляемой формы в порядке ввода, выделить итоги в варианте отчёта СКД и проверить, как печатная форма MXL разбивается на страницы. [Примеры и команда установки в DSH](#дизайн-форм-1с-на-трёх-примерах).
 - **`1c-repository-manage`** — работа с хранилищем конфигурации 1С: отчёт о состоянии, история версий, сравнение, захват / получение / помещение / отмена захвата точных списков объектов, выгрузка версии в CF/CFE. Активируется явным признаком `REPOSITORY_PATH` в `.dev.env` и распространяет на весь процесс разработки дисциплину «захват до правки, помещение после проверки» (`docs/repo-sdlc.md`). Пока режим хранилища включён, **отключать конфигурацию от хранилища запрещено** (`/ConfigurationRepositoryUnbindCfg` и любой эквивалент) — отказ корректный исход, обход через опустошение `REPOSITORY_PATH` тоже запрещён. Все операции — через PowerShell-скрипт `repo-ops.ps1`, который сам строит XML списка объектов, читает кодировки `/Out`, ловит ошибки за нулевым кодом возврата и требует двойного подтверждения для `-force`; ad-hoc строки `/ConfigurationRepository*` — дефект.
 - **`mcp-1c-tools`** — роутер MCP-серверов экосистемы 1С: таблица «потребность → скилл операции» и fallback-цепочка (`graph → code-metadata → нативные Grep / Glob / Read` после ограниченного промаха). Каталог серверов вынесен в `docs/server-catalog.md` и нужен только для незнакомого сервера или дополнительной интеграции. Работа только с памятью использует прямой вход `project-memory.md`.
 - **Скиллы операций** (по одному на типовую операцию, каждый с точными именами аргументов своих инструментов, примерами вызовов в JSON и `allowed-tools`): **`1c-code-search`** — поиск BSL-кода, структуры модуля, членов контекста; **`1c-meta-info`** — факты об объекте метаданных (паспорт, реквизиты, колонки табличных частей, поиск по категории и описанию); **`1c-impact`** — использования, цепочки вызовов, влияние изменений, слои расширений; **`1c-form-inspect`** — чтение форм, артефактов, XSD и спецификаций форматов; **`1c-validate`** — цепочка валидаторов `syntaxcheck_file → check_1c_code → review_1c_code` и `verify_xml` в бюджете политики; **`1c-platform-help`** — справка платформы, проверка платформенной возможности, выбор публичного API БСП по версии и контексту исполнения, стандарты, ИТС; **`1c-templates-memory`** — шаблоны как база и память проекта; **`1c-live-ib`** — запросы и фрагменты в живой ИБ, последняя ошибка журнала. Как сервер отвечает — так агент действует: таблица «ответ сервера → действие» в `content/rules/mcp-policy.md`.
@@ -426,7 +428,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 
 Проверка кода через BSL Language Server. По умолчанию используется `syntaxcheck_file` — проверка **сохранённого файла по пути** (при необходимости с фильтром по строкам): она стоит пути вместо целого тела модуля и не требует читать модуль в контекст. `syntaxcheck` с текстом кода остаётся для случаев, когда файловый инструмент не подключён (нужен смонтированный каталог исходников) или у кода ещё нет файла — только что сгенерированный фрагмент.
 
-Бюджет общий на оба инструмента — 1 вызов на цикл по умолчанию; до 3 только тогда, когда предыдущий запуск нашёл содержательный дефект. После лимита исправляются содержательные ошибки, остаточный стилевой шум не запускает новый цикл.
+Оба инструмента делят один лимит на модуль. После первой блокирующей ошибки можно исправить код и повторить проверку до `FIX_MAX_RETRIES` раз. Если последняя проверка по-прежнему находит блокирующую ошибку, модуль не прошёл проверку. Замечания по стилю сами по себе повторов не запускают.
 
 Три межмодульные проверки (`UnresolvedMethodCall`, `UnresolvedField`, `QueryToMissingMetadata`) по умолчанию выключены: одиночный модуль не видит остальную конфигурацию. В образе есть **необязательный** режим полной проверки (`FULLINDEX=true` при смонтированном каталоге исходников): контейнер индексирует конфигурацию и дополнительно отвечает на эти три из индекса — но только в `syntaxcheck_file`. Без индекса сервер работает штатно: это обычная конфигурация, а не ущербная — просто трёх межмодульных проверок не будет. Индексация реальной конфигурации идёт часами, и всё это время контейнер отвечает на вызовы, так что ждать её не нужно. Состояние индекса приходит в каждом ответе как `provenance.index` (`absent` / `building` / `ready` / `failed`), и правила требуют читать его прежде, чем считать чистый отчёт доказательством разрешимости межмодульных ссылок.
 
@@ -496,7 +498,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - **Анализ кода**: `check_1c_code` (синтаксис, логика, производительность), `review_1c_code` (стиль, стандарты ИТС, нейминг, структура), `rewrite_1c_code` / `modify_1c_code` (переписывание/целевые правки), `ask_1c_ai` (свободный диалог с сохранением контекста).
 - **Документация и база знаний**: `search_1c_documentation` (документация под конкретную версию платформы), `its_help` → `fetch_its` (поиск по ИТС-стандартам с обязательным дочитыванием полной статьи), `diff_1c_documentation_versions` (диффы между версиями платформы), `config_help` (документация по конкретным конфигурациям — ERP, БП, ЗУП, УТ).
 
-Бюджет `check_1c_code` / `review_1c_code` такой же: 1 вызов каждого валидатора на цикл по умолчанию, до 3 только после содержательного дефекта. Output AI-инструментов всегда перепроверяется через `syntaxcheck` + `check_1c_code` + `review_1c_code` перед сдачей кода.
+Для каждого из валидаторов `check_1c_code` и `review_1c_code` действует тот же лимит `FIX_MAX_RETRIES` после первого неуспешного вызова. Output AI-инструментов всегда перепроверяется через `syntaxcheck` + `check_1c_code` + `review_1c_code` перед сдачей кода.
 
 ### `edt-mcp` — живое рабочее пространство 1C:EDT (опционально)
 
@@ -511,6 +513,30 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) создаёт, читает и редактирует `.docx`, `.xlsx` и `.pptx` без Microsoft Office. Установка для Windows, macOS и Linux — через [`/install-officecli`](content/commands/install-officecli.md) или пункт **10** в `/installtools`. Команда `/install-officecli status` только проверяет наличие и версию. Нативный установщик также добавляет навык OfficeCLI для обнаруженных AI-клиентов; подключение MCP для работы через CLI не требуется.
 
 ## Проектирование форм, ревью и передача аналитику
+
+### Дизайн форм 1С на трёх примерах
+
+Навык `1c-form-design` лучше всего использовать с DSH. Он помогает проверить, с какого поля начинается ввод документа, какие значения попадают в итог отчёта и как читается таблица при переходе на следующий лист.
+
+**Установка в новом проекте.** Откройте проект в сборке DSH для 1С и введите `/rules1c deploy`.
+
+**Управляемая форма — ввод приходной накладной.** Раньше при создании документа курсор попадал в поле «Дата», где уже стояла дата с временем 0:00:00. После правки можно сразу вводить контрагента. Дата без времени стоит рядом с номером.
+
+| До | После |
+| --- | --- |
+| ![При открытии накладной выделена дата с временем](docs/images/1c-form-design/form-before.png) | ![Курсор в поле «Контрагент», номер и дата в одной строке](docs/images/1c-form-design/form-after.png) |
+
+**Отчёт СКД — премии сотрудников.** За февраль 2014 года отчёт показывал в строке «Итого» сразу три значения — 61 месяц стажа, 15 % премии и сумму премии. После правки в этой строке осталась только сумма премий за месяц — 13 800,00.
+
+| До | После |
+| --- | --- |
+| ![В нижней строке стоят стаж, процент и сумма премии](docs/images/1c-form-design/report-before.png) | ![В нижней строке заполнена только сумма премии — 13 800,00](docs/images/1c-form-design/report-after.png) |
+
+**Печатная форма MXL — вторая страница накладной.** В накладной на 30 строк второй лист начинался с позиции 29. Чтобы отличить цену от суммы, приходилось возвращаться на первый лист. После правки названия колонок повторяются. Ниже — фрагменты второй страницы двух PDF, сохранённых из 1С для одной накладной.
+
+| До | После |
+| --- | --- |
+| ![Второй лист начинается с товара в строке 29](docs/images/1c-form-design/print-before.png) | ![Над строкой 29 повторяются заголовки, включая «Цена, руб.» и «Сумма, руб.»](docs/images/1c-form-design/print-after.png) |
 
 ### Два прохода ревью BSL и запросов СКД
 
@@ -590,6 +616,8 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 `tools/render-gate-evals.ps1` превращает корпус в самодостаточный eval-плагин Claude Code (по умолчанию в `tools/tests/evals`). `claude plugin eval` запускает каждый кейс в пустой песочнице, где не загружаются ни `CLAUDE.md` / `AGENTS.md`, ни `.mcp.json` проекта. Поэтому рендерер ставит свод правил через `install.ps1` в `workspace/`, копирует его в песочницу скриптом `scaffold.sh`, передаёт `AGENTS.md` через `append_system_prompt` и объявляет MCP-серверы в самом плагине: их инструменты называются `mcp__plugin_gates_<сервер>__<инструмент>`. Установленные агенты, skills и команды свода тоже становятся компонентами плагина, иначе прогон их не увидит. Граф, индекс кода, синтаксис, Напарник и память заменены агентными заглушками из `tools/tests/eval-mocks/` — сохранённый `tools/list` настоящего сервера плюс инструкция, изображающая типовую УТ 11.5. Это делает прогон повторяемым и не пишет в настоящую память проекта. Исходники для сценариев правки кода лежат в `tools/tests/eval-fixtures/`: `common/` попадает в каждый кейс, `<ID сценария>/` накладывается поверх для одного кейса; все заглушки описывают одну и ту же конфигурацию (ERP 2.5 с этими модулями) через `tools/tests/eval-mocks/_world.md`, поэтому граф, индекс кода и файлы не противоречат друг другу. Справка платформы и БСП идут в живые серверы. Провайдеры памяти из `opt_in_servers` доступны только кейсам, которые их называют. Поле сценария `mocks` сужает инструменты сервера (`tools`), превращает вызов в отказ (`errors`) или в фиксированный ответ (`answers`); `env` записывает в `.dev.env` значения из условия задачи; `fixtures` добавляет наборы файлов из `tools/tests/eval-fixtures/sets/`. Команда запуска печатается после рендера: `claude plugin eval tools/tests/evals --eval-dir cases --scaffold --allow-real-servers --trust-plugin --allow-tools Write Edit "mcp__plugin_gates_1C-docs-mcp__*" "mcp__plugin_gates_1c-ssl-mcp__*"`. На Windows песочницы для shell нет, поэтому набор не выдаёт Bash / PowerShell, и сценарии, которым нужен shell, честнее гонять под WSL2. Корпус — единственный источник правды; сгенерированные кейсы не редактируются вручную. Сценарий может задать `max_turns`, шаг цепочки — `max` (сколько раз вызов допустим); LLM-судья оценивает финальный ответ, а какие инструменты вызывались и в каком порядке, проверяют структурные грейдеры; проверка `before_native_search` принимает ответ одного MCP и проверяет порядок, когда агент также использует `Read`, `Grep` или `Glob` для поиска по исходникам. Чтение правил и `.dev.env` разрешено до поиска. Поле `order` требует оба вызова в заданном порядке. Ограничения стенда: фикстуры — частичная выгрузка без XML метаданных, поэтому сценарии мутации метаданных упираются в отсутствие файлов; встроенного браузера и shell в прогоне нет; оценка LLM-судьи — ориентир, спорные случаи сверяются по трассе (`--keep-temp`). CI рендерит корпус на каждом push и проверяет порядок поиска в S001–S003 на тестовых трассах; сами кейсы гоняются вручную перед релизом (полный прогон 46 кейсов — около $20).
 
 Перед выпуском свода запустите `tools/validate-rules.ps1 -Release -StandardsDir <каталог тел стандартов>` и сохраните вывод вместе с результатами релизных проверок. Путь можно задать через `ONEC_STANDARDS_DIR`. Релизный режим сверяет заголовки всех стандартов и выводит Git-ревизию корпуса. При отсутствии корпуса или локальных изменениях его файлов проверка завершается ошибкой.
+
+`tools/validate-rules.ps1` сверяет маркированные `claim:` утверждения README с файлами репозитория: число и список адаптеров — с `adapters/*.yaml`, число субагентов — с `content/agents/*.md`. Маркер без машинной привязки, расхождение числа или списка останавливают CI; немаркированный текст не проверяется.
 
 `tools/validate-rules.ps1` также держит бюджеты загрузки: `AGENTS.md` — не больше 11 КиБ, одно правило — не больше 40 КиБ, быстрый фикс BSL с известной процедурой — до 60 КиБ, с поиском процедуры через MCP — до 80 КиБ, типовой набор full-cycle задачи на BSL — до 124 КиБ, стартовый контекст субагента (`AGENTS.md` + `subagent-core.md` + его промпт) — не больше 28 КиБ. Описания во frontmatter тоже попадают в каждую сессию (хосты перечисляют skills и агентов, Cursor — ещё и правила), поэтому они ограничены: skill — 300 байт, агент и правило — 250 байт. Описание правила или skill говорит, когда его загружать, и перечисляет темы; пересказ процедуры или самого правила туда не пишется — модель выполняет пересказ вместо тела. Рост любого из бюджетов — осознанное решение, а не дрейф. Служебные команды (установка, обновление, переключатели режимов) помечены `userOnly: true`: в Claude Code адаптер превращает это в `disable-model-invocation`, их описания не занимают контекст модели, и вызываются они только вручную через `/`. Наблюдения, из которых выросли отдельные правила, лежат в `tools/rules-rationale.md` и в контекст агента не попадают.
 
