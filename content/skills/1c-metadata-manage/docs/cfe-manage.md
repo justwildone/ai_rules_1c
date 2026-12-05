@@ -86,7 +86,7 @@ What is still only added, not rewritten: a module asked for with `-Module`, attr
 ### What the borrowed XML looks like (Configurator, formats 2.20 / 2.21)
 
 - **Extension `ChildObjects`** — a new entry goes after the last object of its kind (as Configurator appends a borrowed object), or by name with `NEW_OBJECT_POSITION=byName` in `.dev.env` (the same key `cf-edit` / `meta-compile` use; `.v8-project.json` `newObjectPosition` is only a fallback). A kind not yet present goes to its canonical place; `Subsystem`, `CommandGroup`, `CommonAttribute` and `Language` are never sorted by name.
-- **Object shells** — every container kind carries `<ChildObjects/>` (catalogs, documents, data processors, reports, document journals, HTTP / web services, subsystems, …; the source object decides), and `InternalInfo` has the full generated-type set of its kind: `Characteristic` for a chart of characteristic types, `ExtDimensionTypes` for a chart of accounts, the calculation-type sets, `RoutePointRef` for a business process, `Manager` for a sequence, filter criterion, settings storage, integration service or WS reference. Properties that standard fields depend on are carried: `Owners` (the owner objects are borrowed too), `InformationRegisterPeriodicity` / `WriteMode`, `LanguageCode` of a language, the `<Type>` of a defined type (with shells of its member objects).
+- **Object shells** — every container kind carries `<ChildObjects/>` (catalogs, documents, data processors, reports, document journals, HTTP / web services, subsystems, …; the source object decides), and `InternalInfo` has the full generated-type set of its kind: `Characteristic` for a chart of characteristic types, `ExtDimensionTypes` for a chart of accounts, the calculation-type sets, `RoutePointRef` for a business process, `Manager` for a sequence, filter criterion, settings storage, integration service or WS reference. Properties that standard fields depend on are carried: `Owners` (the owner objects are borrowed too), `InformationRegisterPeriodicity` / `WriteMode`, `LanguageCode` of a language, the `<Type>` of a defined type (with shells of its member objects). Catalogs also inherit `CodeLength` / `CodeType` / `CodeAllowedLength`, and charts of characteristic types inherit `CodeLength` / `CodeAllowedLength`; these explicit source values are required when the extension adds its own predefined items.
 - **Document** — `Properties` end with an empty `<RegisterRecords/>` (local; the round-trip dump keeps it).
 - **Subsystem** — `Properties` end with an empty `<Content/>`; from format 2.19 `InternalInfo` marks `CommandInterface` as `Extended`. The source content is not copied. `-Actualize` repairs both elements in an older shell; inserted `PropertyState` blocks use the file's existing EOL.
 - **Subobject without a form** — `ExtendedConfigurationObject` is the source subobject's uuid; `<Type>` is the source `<Type>` with its own line layout. A bare `TabularSection.TS` comes with its generated types and **no columns** (add own columns with `meta-edit add-ts-attribute`); `TabularSection.TS.Attribute.A` brings the section with that column. The objects named in the type are borrowed as shells; nothing else cascades; object properties (`Hierarchical`, `CodeLength`, …) are not added. A borrowed tabular section of a chart of characteristic types, accounts or calculation types gets a `[WARN]`: the platform rejects own columns there on the database update (business processes and tasks accept them from 8.3.25). Extension code sees the source attributes without borrowing them; borrow them for a form of the extension (an own form sees only borrowed attributes — «Неверный путь к данным»).
@@ -124,7 +124,7 @@ The form's **own** main attribute is copied whole from the source form — `Об
 | `All` | added | all attributes and tabular sections (deep paths as in `Form`), type objects as shells | kept |
 | `Only` | added, without `UseAlways` / `Columns` | none; the main-attribute object is borrowed as a shell when it is not the form's owner (local) | stripped, in the form and in `BaseForm` alike |
 
-With `Form` / `All` the object shell also gets the properties its standard fields need: `Hierarchical`, `CodeLength`, `DescriptionLength`, `CodeType`, `CodeAllowedLength`, `NumberType`, `NumberLength`, `NumberAllowedLength`, and for a chart of accounts `ExtDimensionTypes` / `MaxExtDimensionCount` with the ext-dimension flags. `NumberPeriodicity` is **not** carried: the load passes, but `/UpdateDBCfg` then demands a `<Numerator/>` («отключать контролируемость свойства "Нумератор" недопустимо»). An attribute already in the extension — own or borrowed earlier — is never added twice; a tabular section borrowed earlier without the form gets only the columns the form needs.
+With `Form` / `All` the object shell also gets the properties its standard fields need: `Hierarchical`, `CodeLength`, `DescriptionLength`, `CodeType`, `CodeAllowedLength`, `NumberType`, `NumberLength`, `NumberAllowedLength`, and for a chart of accounts `ExtDimensionTypes` / `MaxExtDimensionCount` with the ext-dimension flags. Missing properties are inserted at their canonical source-property positions, including on a repeated pass or when a second form enriches the same object. `NumberPeriodicity` is **not** carried: the load passes, but `/UpdateDBCfg` then demands a `<Numerator/>` («отключать контролируемость свойства "Нумератор" недопустимо»). An attribute already in the extension — own or borrowed earlier — is never added twice; a tabular section borrowed earlier without the form gets only the columns the form needs.
 
 A **common form** has no owner: with `-BorrowMainAttribute` the object comes from the main attribute's type — `<Kind>Object.X` / `<Kind>RecordManager.X` → `X`; `DynamicList` → the object of its `MainTable`; `ConstantsSet` → the constants the form references (with their types; their type objects as shells); a primitive or unnamed type → only the attribute itself.
 
@@ -225,6 +225,8 @@ When the vendor changes the original, an `&ИзменениеИКонтроль`
 
 Narrow the scope with `-ModulePath` (one module) or `-ModulePath` + `-MethodName` (one method).
 
+Before `-Actualize`, review each drifted method against **three inputs**: the previous vendor version, the new vendor version and the existing extension. The previous vendor text separates customer edits from the old original; the new vendor text shows what the supplier changed; the extension identifies the customer behavior to preserve. For every disputed operation, record the vendor change, the customer-owned behavior and the decision required from the developer. `-Actualize` and an LLM may propose a merge, but neither may silently choose the business priority. A syntactically valid candidate is not accepted until every customer operation is explicitly preserved, changed or removed by a recorded decision.
+
 `[АКТУАЛЕН]` follows the platform's own comparison rule (measured on 8.3.24 / 8.3.27): every line is trimmed and blank lines are ignored, everything else is compared byte for byte and **case-sensitively** — whitespace between tokens, string literals and comments count. A changed parameter list of the original is drift too. A marker line may carry a trailing comment (`#Вставка // ТЗ-142`); `-Actualize` writes the marker lines back as they were, comment included. `CommonForm.X` modules are covered like any other.
 
 | Status | Meaning |
@@ -233,6 +235,96 @@ Narrow the scope with `-ModulePath` (one module) or `-ModulePath` + `-MethodName
 | `[АКТУАЛИЗИРОВАН]` | Body updated against the new original, edits preserved |
 | `[АКТУАЛИЗИРОВАН-ЧАСТИЧНО]` | Some edits could not be placed (anchor changed). They are **not lost** — marked `// [РЕСИНК-КОНФЛИКТ]` in the module; the output gives the merge workspace path (start at `index.md`, then each `conflict.md`, place the blocks manually) |
 | `[ПЕРЕНЕСЕНО В ОСНОВНУЮ]` | The edit is already in the new original (vendor adopted it) — removed from the body as obsolete. If that happens to every edit of a method, the interceptor can be deleted. Does not fail `-Check` |
+
+#### Worked example — three versions and a semantic conflict
+
+**Synthetic example.** The following module, methods and helpers are invented for this document. In vendor 1.0, `ОбщийМодуль.ЦенообразованиеСервер` limits the result of `РассчитатьСкидкуПокупателя` to `15`. Extension `Расш1` replaces that cap with the customer's contract cap and cancels the discount for overdue debt. Vendor 2.0 adds a loyalty component after the original cap.
+
+Old typical version:
+
+```bsl
+Функция РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата) Экспорт
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+New typical version:
+
+```bsl
+Функция РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата) Экспорт
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+
+	Скидка = Скидка + СкидкаПоПрограммеЛояльности(Покупатель, СуммаЗаказа, Дата);
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+Existing extension, controlled against the old typical version:
+
+```bsl
+&ИзменениеИКонтроль("РассчитатьСкидкуПокупателя")
+Функция Расш1_РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата)
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+#Удаление
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+#КонецУдаления
+#Вставка
+	// Договор может задавать собственный предел скидки вместо типового.
+	ПределПоДоговору = ПределСкидкиПоДоговору(Покупатель, Дата);
+	Если ПределПоДоговору <> Неопределено Тогда
+		Если Скидка > ПределПоДоговору Тогда
+			Скидка = ПределПоДоговору;
+		КонецЕсли;
+	ИначеЕсли Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+#КонецВставки
+
+#Вставка
+	// Покупателям с просроченной задолженностью скидка не предоставляется.
+	Если ЗадолженностьПросрочена(Покупатель, Дата) Тогда
+		Скидка = 0;
+	КонецЕсли;
+#КонецВставки
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+`-Check` reports drift against vendor 2.0. `-Actualize` can place both customer blocks before the new loyalty line and still return `[АКТУАЛИЗИРОВАН]`. That is only a textual placement: the final amount can now exceed the contract cap, and zeroing for overdue debt can be followed by a nonzero loyalty component. Record every disputed operation before accepting the result:
+
+| Operation | What the vendor changed | What belongs to the customer | Decision required from the developer |
+|---|---|---|---|
+| Contract cap | Added the loyalty component after the vendor's fixed cap | Replace the fixed cap with `ПределСкидкиПоДоговору(...)` | With the business owner, choose whether the contract caps the total or only the pre-loyalty amount, or whether the customer rule is retired; implement and record the chosen scope |
+| Overdue-debt zeroing | The new component is added where the extension previously returned zero | Set the result to zero when `ЗадолженностьПросрочена(...)` | With the business owner, choose whether zeroing covers the loyalty component, or whether the customer rule is retired; implement and record the chosen scope |
+
+Do not infer either answer from syntax or a clean `-Actualize`. After the decision, edit the interceptor, rerun `-Check` and the applicable validation and platform checks, and link the recorded business decision to the verified candidate. Technique source: [the 1C Extension Auditor author's analysis](https://habr.com/ru/articles/1115240/); the example above is original.
 
 **Prerequisite**: Object must be borrowed first (`cfe-borrow`); the source configuration must be reachable via `-ConfigPath`.
 
@@ -289,7 +381,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 **Always pass `-ConfigPath` when the source sources are reachable.** Without it check 18 is skipped with an `[INFO]` line, and an extension that the platform will load but not apply (wrong UUID link, a name differing only in case, another default language) passes validation.
 
-### Checks (19 steps)
+### Checks (21 steps)
 
 | # | Check | Severity |
 |---|-------|----------|
@@ -312,6 +404,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | 17 | Format version: an object's parts (descriptor, `Form.xml`, `BaseForm`) stamped differently — ERROR, the platform refuses the load; a part differing from the extension's version — WARN | ERROR/WARN |
 | 18 | With `-ConfigPath`: the default language matches the source; every borrowed object and subobject exists in the source with the same name case and the same UUID (`ExtendedConfigurationObject`); a zero UUID — WARN; an own subobject named like an unborrowed source subobject — ERROR | ERROR/WARN |
 | 19 | References to objects that are not in the extension. A **type** (attribute, column, constant, dimension, command parameter, form attribute, borrowed defined-type content) — WARN: below 8.3.25 «Неизвестное имя типа», from 8.3.25 allowed. An **object reference** (owners, register records, input on basis, journal, subsystem content, chart of accounts of a register, …) — ERROR: from 8.3.25 it loads, but the link is empty at run time. Role rights on such an object — ERROR, the platform drops them. The type of an own defined type, a subscription source, ext-dimension types, a borrowed defined type with such content in an own object — ERROR, the extension never loads | ERROR/WARN |
+| 20 | A borrowed document with overridden numbering properties declares `Numerator` with the source value | ERROR |
+| 21 | From format 2.19, a borrowed catalog or chart of characteristic types with `Ext/Predefined.xml` has `PropertyState Predefined=Extended`, the explicit source code properties, and `ExtensionState` on every item (missing item state — WARN) | ERROR/WARN |
 
 Exit code: 0 = OK, 1 = errors.
 
