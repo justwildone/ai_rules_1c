@@ -70,14 +70,31 @@
 
 Каталог — этот репозиторий. Плагин не копирует `content/rules` в always-on правила хоста: PowerShell-обёртка вызывает `install.ps1`, а при отсутствии PowerShell агент применяет тот же протокол из `AGENT-INSTALL.md`.
 
-**Cursor** — Dashboard → Plugins → import `https://github.com/comol/ai_rules_1c`, затем плагин `1c-rules`.
+**Grok Build (бывший Cursor)** — Dashboard → Plugins → import `https://github.com/comol/ai_rules_1c`, затем плагин `1c-rules`.
 
-**Claude Code**
+**Claude Code** (2.1.337 и новее) — одной командой:
 
 ```sh
-claude plugin marketplace add comol/ai_rules_1c
-claude plugin install 1c-rules@1c-rules
+claude plugin install 1c-rules --marketplace comol/ai_rules_1c
 ```
+
+Команда сама добавит каталог `1c-rules` и поставит плагин; в выводе — `Successfully added marketplace: 1c-rules` и `Successfully installed plugin: 1c-rules@1c-rules (scope: user)`. Проверка: `claude plugin list` показывает `1c-rules@1c-rules` со статусом `enabled`. В версиях без флага `--marketplace` — две команды: `claude plugin marketplace add comol/ai_rules_1c`, затем `claude plugin install 1c-rules@1c-rules`.
+
+**GitHub Copilot CLI** (1.0.121 и новее) — каталог тот же, Copilot CLI читает `.claude-plugin/marketplace.json`:
+
+```sh
+copilot plugin marketplace add comol/ai_rules_1c && copilot plugin install 1c-rules@1c-rules
+```
+
+В выводе — `Marketplace "1c-rules" added successfully.` и `Plugin "1c-rules" installed successfully. Installed 2 skills.` Проверка: `copilot plugin list` показывает `1c-rules@1c-rules (v1.0.0)`. Затем в папке 1С-проекта попросите Copilot поставить правила 1С: навык `install` плагина запустит `install.ps1` с `-Tools copilot`. Copilot CLI читает `.github/copilot-instructions.md`, `.github/agents/` и `.github/skills/`.
+
+Закреплённая версия из ZIP с проверкой SHA-256 (свой каталог, например корпоративный): в `.github/plugin/marketplace.json` укажите источник `archive`.
+
+```json
+{ "name": "1c-rules", "source": { "source": "archive", "url": "https://<ваш-сервер>/1c-rules-plugin.zip", "sha256": "<64 hex-символа>" } }
+```
+
+Хэш архива — `Get-FileHash 1c-rules-plugin.zip -Algorithm SHA256` (или `sha256sum`). Если архив изменился, установка отменяется: `Failed to fetch archive plugin: SHA-256 mismatch (expected …, got …)`. Файлы плагина (содержимое `plugins/1c-rules`) должны лежать в корне архива: поле `path` не применяется, и ZIP всего репозитория с GitHub ставится как пустой плагин. У git-источника `"source": "url"` поле `sha256` не проверяется — для него закрепляйте коммит полем `sha`.
 
 **Codex**
 
@@ -88,7 +105,7 @@ codex plugin add 1c-rules@1c-rules
 
 В приложении Codex: Plugins → Add More → `https://github.com/comol/ai_rules_1c.git`.
 
-После подключения попросите Codex установить `1c-rules` в открытый 1С-проект (навык `install`). Общий `SessionStart` hook предназначен для Claude Code и в Codex отключён; поэтому добавление плагина само по себе не меняет файлы проекта. Для обновления используйте навык `update` или попросите Codex обновить правила.
+После подключения попросите Codex установить `1c-rules` в открытый 1С-проект (навык `install`). Общий `SessionStart` hook предназначен для Claude Code, в Codex его нет, поэтому добавление плагина само по себе файлы проекта не меняет. Зато для Codex 0.175+ плагин объявляет [защитные хуки 1С](#защитные-хуки-1с) в `hooks/codex-hooks.json`; Codex попросит доверить их в `/hooks`. Для обновления используйте навык `update` или попросите Codex обновить правила.
 
 **OpenCode**
 
@@ -110,8 +127,8 @@ opencode plugin marketplace install 1c-rules
 **Основная целевая среда для этого набора правил — [DSH (DeepSeek Harness)](https://vibecoding1c.ru/harnesses)**, специализированная сборка для 1С (`/installdsh`). Для переносимости в другие IDE и CLI-агенты правила и команды собираются под конкретный инструмент адаптерами из `adapters/*.yaml`. Поддерживаются **20 адаптеров**: <!-- claim:adapter-list -->
 
 - **DeepSeek Harness** (`dsh`) читает `AGENTS.md` из корня проекта и навыки из `.dsh/skills/`. Правила, роли и сценарии находятся в `.dsh/rules-1c/`, `.dsh/agents-1c/` и `.dsh/commands-1c/`. В сборке для 1С их разворачивает команда `/rules1c deploy`.
-- **Cursor** (`cursor`; `.cursor/rules/`, `.cursor/agents/`, `.cursor/commands/`, `.cursor/skills/`)
-- **Claude Code** (`claude-code`; `.claude/rules-1c/`, `.claude/agents/`, `.claude/commands/`)
+- **Grok Build, бывший Cursor** (`cursor`; `.cursor/rules/`, `.cursor/agents/`, `.cursor/commands/`, `.cursor/skills/`; после переименования 30.11.2026 приложение читает `.cursor/` как раньше. CLI `grok` запускает хуки из `.cursor/hooks.json`, только если в разделе `[features]` его `config.toml` включён `cursor_hook_entries`)
+- **Claude Code** (`claude-code`; `.claude/rules-1c/`, `.claude/agents/`, `.claude/commands/`). С версии 2.1.340 режим accept edits спрашивает подтверждение перед каждым `mv`. Запуск без человека в этом режиме (`claude -p`, фоновая или плановая задача) остановится на первом переносе файла, например когда `/opsx:archive` переносит папку изменения OpenSpec в архив. Для таких запусков добавьте правило `"Bash(mv *)"` в `permissions.allow` файла `.claude/settings.local.json` проекта. В интерактивной сессии достаточно подтвердить перенос.
 - **OpenAI Codex** (`codex`; `.codex/rules/`, `.codex/agents/`, `.codex/config.toml`; навыки и команды — навыками в `.agents/skills/`, команда вызывается как `$checkmcp`; `update` убирает прежние `~/.codex/prompts/` и `.codex/skills/`, кроме изменённых вами; рядом с Kimi Code, Pi и Command Code, которые тоже читают `.agents/skills/`, навыки и команды ставятся туда один раз для всех)
 - **OpenCode** (`opencode`; `.opencode/command/`)
 - **Kilo Code** (`kilocode`; `.kilo/rules-1c/` for on-demand rules referenced by `AGENTS.md`, `.kilo/commands/`, `.kilo/agents/`, `.kilo/skills/`)
@@ -130,7 +147,7 @@ opencode plugin marketplace install 1c-rules
 - **Yandex Code Assistant** (`yandex`; `.codeassistant/rules-1c/`, `.codeassistant/skills/`)
 - **Прочее (`other`, универсальный fallback)** (`.ai-agent/rules/`, `.ai-agent/agents/`, `.ai-agent/commands/`, `.ai-agent/skills/`, `.ai-agent/mcp.json`) — для любого ИИ-клиента, которого нет в списке выше (Aider, Continue, Cody и т.п.). Ничего не автодетектится — выбирается вручную при установке. На диск пишутся максимально портабельные правила: `AGENTS.md` в корне (де-факто стандарт для современных агентов), а on-demand-правила и описания субагентов — по нейтральным путям под `.ai-agent/` с минимальной frontmatter (`description` + `alwaysApply`).
 
-**Подключаемые доменные пакеты (`content/packs/`):** опциональные наборы для узких задач (`zup-hr` — ЗУП 3.1, `data-exchange` — КД 2.0/3.1 и EnterpriseData, `1c-compatible` — аудит «1С:Совместимо» и словарь терминов, `meeting-to-tasks` — разбор встреч в задачи и OpenSpec). По умолчанию не ставятся; выбираются при установке (`install.ps1 init -Packs zup-hr,data-exchange`) или позже отдельной командой [`/install-packs`](content/commands/install-packs.md) (`install.ps1 packs list|add|remove`).
+**Подключаемые доменные пакеты (`content/packs/`):** опциональные наборы для узких задач (`zup-hr` — ЗУП 3.1, `data-exchange` — КД 2.0/3.1 и EnterpriseData, `1c-compatible` — аудит «1С:Совместимо» и словарь терминов, `meeting-to-tasks` — разбор встреч в задачи и OpenSpec, `1c-analyst` — [режим аналитика 1С](#режим-аналитика-1с)). По умолчанию не ставятся; выбираются при установке (`install.ps1 init -Packs zup-hr,data-exchange`) или позже отдельной командой [`/install-packs`](content/commands/install-packs.md) (`install.ps1 packs list|add|remove`).
 
 Один и тот же исходный набор правил из `content/` раскладывается во все активные инструменты одновременно, поэтому `AGENTS.md`, on-demand правила и описания субагентов остаются согласованными независимо от того, в каком клиенте вы работаете.
 
@@ -141,6 +158,63 @@ opencode plugin marketplace install 1c-rules
 ```
 
 Адаптер `kimi` рассчитан на новый [Kimi Code](https://moonshotai.github.io/kimi-code/en/), использующий `.kimi-code/`. Его формат субагентов игнорирует `model`, поэтому модели по ярусам для него не назначаются. В [Command Code](https://commandcode.ai/docs/agents) адаптер явно задаёт `tools: "*"` и ограничения для ролей только на чтение: отсутствие `tools` означает отсутствие инструментов. Для ZCode и MiMo Code установщик сохраняет прочие настройки и сторонние MCP-серверы, включая совпавшие имена; при удалении убирает только свои серверы. `mimocode.jsonc`, если он есть, продолжает переопределять `mimocode.json` по правилам клиента.
+
+### Работа без VPN: DeepSeek, GLM и Qwen
+
+Если Claude и GPT недоступны (нужен VPN или зарубежная оплата), правила работают с DeepSeek V4, GLM 5 и Qwen 3.6+ / Qwen4. Для этих моделей есть общий профиль [`model-deepseekglmqwen.md`](content/rules/model-deepseekglmqwen.md). С ним модель сначала получает подтверждение из MCP (справка платформы, метаданные, шаблоны) и только потом пишет код, не выдаёт проверку без вызова валидатора, держит контекст компактным и отвечает по-русски. Обязательные проверки профиль не ослабляет.
+
+Как включить:
+
+1. **Лучше всего — в [DSH (DeepSeek Harness)](https://vibecoding1c.ru/harnesses).** DeepSeek в нём модель по умолчанию. Купленную сборку скачивает команда [`/installdsh`](content/commands/installdsh.md), правила в проект разворачивает `/rules1c deploy` в самой сборке.
+2. В другом клиенте (OpenCode, Kilo Code, Qwen Code, Cline, Claude Code через совместимый endpoint провайдера) подключите модель и поставьте правила установщиком: `install.ps1 init -Tools opencode` и т. п.
+3. Агент применяет профиль сам, если знает свою модель. Задать явно: `/rulesmodel deepseek` (или `glm`, `qwen`, `дипсик`, `квен` — команда нормализует название), пункт `[6] DeepSeek / GLM / Qwen` в установщике или строка `AGENT_MODEL=deepseekglmqwen` в `.dev.env`.
+4. Режим рассуждений и температура задаются в клиенте. Рекомендации по каждой модели — раздел 6 профиля.
+
+## Защитные хуки 1С
+
+Хук — команда, которую агент сам запускает до и после своих действий. В `1c-rules` эту работу делает один скрипт `agent-guard` (нужен Node.js 18+):
+
+- перед командой или чтением файла он останавливает опасные для 1С действия (список ниже) и чтение секретов, а при правке объекта на поддержке поставщика предупреждает (`SUPPORT_GUARD` в `.dev.env`: `warn` по умолчанию, `deny` или `off`);
+- после правки `.bsl` и `.xml` запоминает изменённые файлы;
+- когда агент собирается закончить, требует успешную проверку синтаксиса или XML для текущего содержимого этих файлов. Продолжить работу он попросит не больше `FIX_MAX_RETRIES` раз (по умолчанию 3), после этого агент сообщает, что файлы не проверены.
+
+Лучше всего правила работают в [DSH](https://vibecoding1c.ru/harnesses): у сборки свой `agent-guard`, и он берёт тот же реестр опасных команд. В других агентах хуки подключаются так:
+
+| Агент | Что защищают хуки | Где включаются |
+|---|---|---|
+| DSH | свой `agent-guard` сборки, общий реестр опасных команд | в сборке |
+| Claude Code | опасные команды, секреты, проверка перед «готово» | плагин `1c-rules` (`hooks/hooks.json`) или `install.ps1 -InstallHooks` → `.claude/settings.json` |
+| Codex 0.175+ | то же | плагин (`hooks/codex-hooks.json`) или `-InstallHooks` → `.codex/hooks.json`; новые хуки нужно доверить в `/hooks` |
+| Grok Build, бывший Cursor | то же | плагин (`hooks/cursor-hooks.json`) или `-InstallHooks` → `.cursor/hooks.json`; CLI `grok` запускает их только с `cursor_hook_entries` в разделе `[features]` своего `config.toml` |
+| Gemini CLI | то же | `-InstallHooks` → `.gemini/settings.json`; работают в доверенной папке проекта |
+| Qwen Code | то же | `-InstallHooks` → `.qwen/settings.json`; работают после одобрения хуков или доверия к папке проекта |
+| GitHub Copilot CLI | то же | `-InstallHooks` → `.github/hooks/ai-rules-1c.json` |
+| OpenCode, Kilo Code | только опасные команды и секреты: события остановки нет, поэтому проверки перед «готово» нет | плагин `1c-rules` (`tool.execute.before` в `plugin.mjs`) |
+| Kimi Code CLI | не подключено: хуки задаются только в пользовательском `~/.kimi-code/config.toml` | — |
+| Kiro, Cline, Windsurf (Devin Desktop) | не подключено: механизм хуков есть, но формат или работа в Windows не подтверждены | — |
+| Roo Code, Command Code, ZCode, MiMo Code, Pi, Yandex Code Assistant | нет: механизма хуков нет или он не подтверждён | — |
+
+Установщик ставит хуки только с явного согласия: флаг `-InstallHooks` или ответ «да» на его вопрос. Запуск с `-NonInteractive` без флага хуки не ставит. Пример:
+
+```powershell
+& C:\path\to\ai_rules_1c\install.ps1 init -Tools claude-code,gemini,copilot -InstallHooks
+```
+
+Хуки плагина действуют только в проекте с установленными правилами, то есть там, где есть `.ai-rules.json`. Если установщик уже подключил хуки проекта для того же агента, хуки плагина молчат, и проверка не срабатывает дважды.
+
+**Опасные команды** (полный список с причинами — [`plugins/1c-rules/hooks/dangerous-commands.json`](plugins/1c-rules/hooks/dangerous-commands.json)).
+
+Запрещены всегда:
+
+- удаление или перезапись файлов `.1CD`, `.cf`, `.cfe`, `.cfu`, `.dt`, в том числе перенаправлением вывода и копированием поверх;
+- `/RestoreIB`, `/EraseData`, `ibcmd infobase restore|clear|drop`, удаление базы из кластера через `rac infobase drop`;
+- отвязка от хранилища (`/ConfigurationRepositoryUnbindCfg`), принудительное снятие захватов (`/ConfigurationRepositoryUnLock -force`), снятие с поддержки (`/ManageCfgSupport -disableSupport`);
+- рекурсивное и массовое удаление: `rm -rf`, `Remove-Item -Recurse`, `del /s`, `rmdir /s`, удаление по маске (`*`, `*.bsl`, `*.xml`) — так легко стереть выгрузку конфигурации;
+- остановка процессов 1С по имени (`1cv8`, `rphost`, `rmngr`, `ragent`, `ras`, `ibsrv`): она завершает чужие сеансы, останавливать можно только процесс с известным PID, запущенный той же командой;
+- `git reset --hard`, `git push --force`, `git clean -f`, `git checkout .` и `git restore .`;
+- чтение `.env` и `.dev.env`, вывод `IB_PASSWORD` и `REPOSITORY_PASSWORD`.
+
+Требуют подтверждения, если база не тестовая: прямой запуск `1cv8` в режиме `DESIGNER` или `ENTERPRISE`, `ibcmd infobase` и `ibcmd session`, изменение базы и завершение сеансов через `rac`. Обычный путь для таких операций — команды правил и `db-ops`/`web-ops`. С `INFOBASE_ROLE=test` в `.dev.env` подтверждение не нужно, с `INFOBASE_ROLE=prod` эти команды запрещены. Спросить пользователя из хука умеют только Claude Code и Grok Build. Остальные агенты такую команду запрещают и объясняют причину; проверенную команду пользователь может выполнить сам.
 
 ## Как попросить агента поставить правила
 
@@ -204,13 +278,13 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - **Пользовательские правила** — `USER-RULES.md`: пустой по умолчанию файл для команды/проекта. Установщик его не перезаписывает.
 - **Память проекта** — `memory.md`: строгий долговременный слой для глобальных критичных правил проекта. Для остальных заметок запись идёт в подключённый Cognee, при его отсутствии — в OpenViking, затем в память templates MCP. Поиск охватывает все подключённые инструменты памяти, включая templates MCP. Маршрутизация и обработка сбоев описаны в `content/rules/project-memory.md`; `memory.md` — не общий блокнот.
 - **Самоулучшаемые правила** — `LLM-RULES.md`: слой правил поведения агента, накопленных из наблюдаемого «трения» (корректировки пользователя, избыточные шаги, конфликтующие правила). Пишется **только** командой `/evolve` с поштучным одобрением пользователя; агент в обычных задачах лишь фиксирует сигналы (`remember` с префиксом `rule-friction:`) и рекомендует запустить `/evolve`. Приоритет при конфликте: выше `AGENTS.md` и on-demand правил, ниже `USER-RULES.md` и `memory.md`. Установщик не перезаписывает.
-- **Адаптация под модель** — `AGENT_MODEL` в `.dev.env` + профили `content/rules/model-opus5.md` / `model-sonnet5.md` / `model-fable5.md` / `model-gpt56.md` / `model-gpt6.md` (роутер — `model-adaptation.md`). Базовый свод модель-нейтрален; профиль — тонкая надстройка под задокументированное поведение конкретной модели (Claude Opus 5 / Sonnet 5 / Fable 5 / GPT-5.6 / GPT-6 Astra): длина ответов и отчётов, объём нарратива, глубина планирования, охота к делегированию, лишние самопроверки, рекомендации по effort / verbosity, форма контекста, который агент пишет для других (брифы субагентам, заметки памяти, handoff: описанный интерфейс вместо примеров, ссылки на код вместо пересказа). Общие принципы промптинга, справедливые для всех моделей, живут в базовых правилах и профилем не переопределяются; хард-гейты (метаданные через `1c-metadata-manage`, операции с ИБ, MCP-first, цепочка валидаторов и её бюджет, `templatesearch` / `recall`, `CONFUSION`, обязательный отчёт) профиль ослабить не может. Агент применяет профиль своей модели сам, без настройки; `AGENT_MODEL` нужен, когда агент не может определить свою модель, и как выключатель. Задаётся командой `/rulesmodel <модель>` (название — в любом написании, нормализует сама; `auto` — определить текущую модель, `off` — выключить профили, `reset` — очистить значение); при первой установке модель предлагается выбрать. Источники специфики: гайды Anthropic (промптинг конкретных моделей, контекст-инжиниринг для поколения Claude 5) и OpenAI по промптингу конкретных моделей.
+- **Адаптация под модель** — `AGENT_MODEL` в `.dev.env` + профили `content/rules/model-opus5.md` / `model-sonnet5.md` / `model-fable5.md` / `model-gpt56.md` / `model-gpt6.md` / `model-deepseekglmqwen.md` (роутер — `model-adaptation.md`). Базовый свод модель-нейтрален; профиль — тонкая надстройка под задокументированное поведение конкретной модели (Claude Opus 5 / Sonnet 5 / Fable 5 / GPT-5.6 / линейка GPT-6 / DeepSeek V4, GLM 5 и Qwen 3.6+): длина ответов и отчётов, объём нарратива, глубина планирования, охота к делегированию, лишние самопроверки, рекомендации по effort / verbosity, форма контекста, который агент пишет для других (брифы субагентам, заметки памяти, handoff: описанный интерфейс вместо примеров, ссылки на код вместо пересказа). Общие принципы промптинга, справедливые для всех моделей, живут в базовых правилах и профилем не переопределяются; хард-гейты (метаданные через `1c-metadata-manage`, операции с ИБ, MCP-first, цепочка валидаторов и её бюджет, `templatesearch` / `recall`, `CONFUSION`, обязательный отчёт) профиль ослабить не может. Агент применяет профиль своей модели сам, без настройки; `AGENT_MODEL` нужен, когда агент не может определить свою модель, и как выключатель. Задаётся командой `/rulesmodel <модель>` (название — в любом написании, нормализует сама; `auto` — определить текущую модель, `off` — выключить профили, `reset` — очистить значение); при первой установке модель предлагается выбрать. Источники специфики: гайды Anthropic (промптинг конкретных моделей, контекст-инжиниринг для поколения Claude 5), OpenAI по промптингу конкретных моделей, документация DeepSeek, Z.ai и Alibaba Cloud (режим рассуждений, вызов инструментов) и [бенчмарк 1С](https://vibecoding1c.ru/bench).
 - **Параметры проекта** — `.dev.env` (шаблон — [`.dev.env.example`](.dev.env.example), канонические правила — [`dev-standards-env.md`](content/rules/dev-standards-env.md), [`dev-standards-env-process.md`](content/rules/dev-standards-env-process.md) и [`tool-policy.md`](content/rules/tool-policy.md)): единый источник правды для правил, команд и субагентов. Ключи сгруппированы в 6 разделов:
   1. **Генерация кода** — `PREFIX`, `COMPANY`, `DEVELOPER`, `PLATFORM_VERSION`, `COMMENT_OPEN` / `COMMENT_CLOSE`, `NEW_OBJECTS_IN`.
   2. **ИБ, развёртывание, EDT, хранилище и UI** — `PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `INFOBASE_ROLE` (`dev|test|prod`), `IB_USER`/`IB_PASSWORD`, `EXTENSION_NAME` / `EXTENSION_NAMES`, `EXPORT_PATH`, `EXTENSIONS_PATH`, `DT_SNAPSHOT_PATH`, `RELEASE_PATH`, `LOG_PATH`, `RESULT_PATH`, `INFOBASE_PUBLISH_URL`, `UI_TESTING` (`essential` по умолчанию / `auto` / `manual` / `off`), `MCP_QA_CLIENT_VISIBLE` (видимое по умолчанию), `USE_EDT` (спрашивается только при создании `.dev.env`), `IBCMD_CONFIG`, `PLATFORM_ARGS`/`IBCMD_ARGS`, `SUPPORT_GUARD` (`deny` по умолчанию), `SUPPORT_GUARD_HOOK`, `NEW_OBJECT_POSITION` (`end` по умолчанию), `V8_XSD_PATH`, `REPOSITORY_*`.
-  3. **Модели и оркестрация** — `AGENT_MODEL` (fallback, если агент не знает свою модель; `off` выключает профили; переключает `/rulesmodel`), `SUBAGENT_MODEL_CODING` / `_ANALYSIS` / `_LIGHT` (профиль по бенчу `onec-llm-bench.lovable.app`; без явного `SUBAGENT_MODEL_ANALYSIS` ревьюеры `1c-code-reviewer`/`1c-arch-reviewer` отключены), `ORCHESTRATION` (`standard` по умолчанию / `economy`, `/economymode`).
+  3. **Модели и оркестрация** — `AGENT_MODEL` (fallback, если агент не знает свою модель; `off` выключает профили; переключает `/rulesmodel`), `SUBAGENT_MODEL_CODING` / `_ANALYSIS` / `_LIGHT` (профиль по бенчу <https://vibecoding1c.ru/bench>; без явного `SUBAGENT_MODEL_ANALYSIS` ревьюеры `1c-code-reviewer`/`1c-arch-reviewer` отключены), `ORCHESTRATION` (`standard` по умолчанию / `economy`, `/economymode`).
   4. **Процесс разработки** — `CODE_OWNER` (`user` по умолчанию / `agent`, спрашивается при установке и обновлении, если ключа нет), `QUICKFIX_MAX_LINES` (40), `FIX_MAX_RETRIES=3` (число повторов после исправления ошибки, от 1 до 10), `DEBUG_FAST_PATH` (`standard`), `VERIFICATION_DEPTH` (`standard` по умолчанию / `lite` / `full`, `/sdlc`), `CAVEMAN` (`auto` по умолчанию / `on` / `off`, `/caveman`), `METADATA_PREVIEW` (`auto` по умолчанию — только пересборка с `-Force` / `on` / `off`, `/previewmode`).
-  5. **Канал поддержки** — `SUPPORT_KEY`, `SUPPORT_EMAIL`, `SUPPORT_API_URL` (дописываются пустыми, не спрашиваются на установке; используются в `/support` и `/supportstatus`).
+  5. **Канал поддержки** — `SUPPORT_KEY`, `SUPPORT_EMAIL`, `SUPPORT_API_URL` (дописываются пустыми, не спрашиваются на установке; используются в `/support` и `/supportstatus`). Пустой `SUPPORT_API_URL` означает сервис поддержки на французском сервере: `https://tickets.104-249-10-238.sslip.io:9444`. Ключ и текст обращения уходят только по HTTPS: `http://` допустим лишь для локального `localhost`, старый адрес `http://104.249.10.238:18082` из `config.env` MCP читается как пустое значение, а `/doctor` предупреждает о любом http-адресе, кроме localhost (включая старый).
   6. **Политика инструментов** — `TOOL_*` (`auto` по умолчанию / `off` / `required` для каждого MCP/CLI-провайдера).
   Установщик создаёт `.dev.env` на `init`, автодетектирует `PLATFORM_VERSION`, `PLATFORM_PATH` и `PREFIX`, в `-NonInteractive` записывает значения по умолчанию: `USE_EDT` по дереву проекта (`true`, если есть проект EDT и нет выгрузки Конфигуратора, иначе `false`), `CODE_OWNER=user`.
 - **Проверка избыточной сложности** — [`/ponytail-review`](content/commands/ponytail-review.md): адаптированная команда Ponytail, которая предлагает обоснованные упрощения без изменения файлов. Без аргументов проверяет текущий Git diff; `/ponytail-review <путь>` — выбранный файл или каталог. Сохраняет проектные правила поиска и проверок, дополняет обычное ревью корректности.
@@ -289,8 +363,8 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - `qa-testclient.md` — тест-клиент 1С для QA MCP: сценарии с agent-desktop и без него, запуск и остановка скриптом `qa-testclient.ps1`, видимое или скрытое окно и когда оно становится видимым, режим наблюдения, скриншоты ключевых состояний, ловушка лицензии разработчика, подтверждение данных через `1c-data-mcp`.
 - `web-client-driving.md` — поведение веб-клиента 1С под любым драйвером (слой над `ui-testing-tools.md`): что искать в a11y-снимке (модальные окна, подтверждения, ошибки, незаполненные обязательные, информационная строка отчёта), одинарный клик выделяет — открывает двойной, раскрытие узлов дерева, скоупинг действий к нужной таблице на форме с несколькими, заполнение полей (ввод по умолчанию, вставка как fallback, `Shift+F4`, составные типы, чекбокс отбора СКД), навигация по пути метаданных `Shift+F11`, чтение табличного документа и расшифровка, закрытие форм с проверкой, дисциплина против циклов (максимум 2 попытки, смена метода вместо повтора).
 - `model-adaptation.md` — адаптация свода под модель, которая его исполняет: как выбирается профиль (по модели, которую агент знает за собой; `AGENT_MODEL` из `.dev.env` — запасной вариант и выключатель), какие написания названий моделей распознаются, что профилю можно менять (длина ответов и отчётов, объём нарратива, глубина планирования, охота к делегированию, самопридуманные перепроверки) и что нельзя (хард-гейты, цепочка валидаторов и её бюджет, MCP-first, `templatesearch` / `recall`, `CONFUSION`, обязательный отчёт), плюс модель-нейтральная база промптинга, действующая всегда.
-- `model-opus5.md` / `model-sonnet5.md` / `model-fable5.md` / `model-gpt56.md` / `model-gpt6.md` — профили поведения под Claude Opus 5, Claude Sonnet 5, Claude Fable 5 (Mythos 5), GPT-5.6 и GPT-6 Astra: рекомендации по усилию (effort) и verbosity, стиль отчётов и нарратива, границы автономии, работа с субагентами и памятью, экономный контекст (подгрузка правил по триажу, описанный интерфейс вместо примеров в брифах). Подгружается ровно один — по значению `AGENT_MODEL` (переключение: `/rulesmodel <модель>`).
-- Профиль GPT-6 Astra учитывает [рекомендации OpenAI по навыкам и промптам](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra): заранее определяет завершённый результат, доводит разрешённую работу до него, выбирает навыки по конкретной задаче и читает только нужные ветви документации, сохраняя обязательные гейты. `/rulesmodel astra6` выбирает существующий профиль `gpt6`.
+- `model-opus5.md` / `model-sonnet5.md` / `model-fable5.md` / `model-gpt56.md` / `model-gpt6.md` / `model-deepseekglmqwen.md` — профили поведения под Claude Opus 5, Claude Sonnet 5, Claude Fable 5 (Mythos 5), GPT-5.6, линейку GPT-6 (6, 6.1, 6.2 — Astra, Sol, Terra, Luna) и общий профиль DeepSeek V4 / GLM 5 / Qwen 3.6+ для работы без VPN ([как включить](#работа-без-vpn-deepseek-glm-и-qwen)): рекомендации по усилию (effort) и verbosity, стиль отчётов и нарратива, границы автономии, работа с субагентами и памятью, экономный контекст (подгрузка правил по триажу, описанный интерфейс вместо примеров в брифах). Подгружается ровно один: по модели, которую агент знает за собой, а если он её не знает — по `AGENT_MODEL` (переключение: `/rulesmodel <модель>`).
+- Профиль линейки GPT-6 учитывает [рекомендации OpenAI по навыкам и промптам](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra) и [гайд по промптингу семейства GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model): заранее определяет завершённый результат, доводит разрешённую работу до него, выбирает навыки по конкретной задаче и читает только нужные ветви документации, сохраняя обязательные гейты. `/rulesmodel astra6`, `/rulesmodel gpt-6.2-sol` или `/rulesmodel gpt-6.1-terra` выбирают профиль `gpt6`; GPT-5.6 Sol / Terra / Luna — профиль `gpt56`.
 - `subagents.md` / `subagent-pipeline.md` — каталог субагентов и формализованный pipeline для делегированных full-cycle задач (без делегирования full-cycle выполняется головным агентом напрямую — «стандартный путь»).
 - `subagent-core.md` — общие обязательства любого субагента (CONFUSION, MCP-first, гейты метаданных/ИБ/хранилища, цепочка валидаторов, формат Handoff); субагент читает его вместо полного каталога.
 - `orchestrator-economy.md` — режим экономии оркестратора: включается командой `/economymode` (пишет `ORCHESTRATION=economy` в `.dev.env`, действует на весь проект, включая новые чаты; выключение — `/economymode off`); головной агент делегирует исполнение дешёвым субагентам, оставляя себе решения, спеки и верификацию. Выбор моделей не меняется — модели берутся из `SUBAGENT_MODEL_*` по ярусу субагента; если они не заданы, команда при включении предложит выбрать (профили по бенчу или свои слаги; сменить позже — `/economymode models`).
@@ -300,7 +374,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - `sdd-integrations.md` — OpenSpec: маршрутизатор по фазам, канонические источники, Definition of Done, владельцы артефактов.
 - `sdd-propose.md` — фаза propose: DoD в артефактах, подтверждение фактов 1С через MCP, вопросы до начала реализации.
 - `sdd-apply.md` — фаза apply: выполнение до закрытия DoD, зафиксированные решения, один раунд вопросов на старте.
-- `support-feedback.md` — канал поддержки: команды `/support` (сообщить о проблеме в MCP-сервере или в правиле), `/supportstatus` (статус своих обращений и ответы оператора) и `/checkupdates` (проверка обновлений образов MCP и набора правил, только чтение; проактивно примерно раз в месяц). Если MCP не подключены и в `.dev.env` нет `SUPPORT_KEY`, установка / обновление / `/checkupdates` напоминают, что правила эффективнее всего работают с MCP-серверами [vibecoding1c.ru/mcp_server](https://vibecoding1c.ru/mcp_server). Обращение уходит в Yandex Cloud Function, которая пишет его в Yandex Database со статусом «новый»; оператор переводит его в «закрыт» и может приложить ответ. Отправка возможна, только когда в `.dev.env` заполнены **оба** параметра `SUPPORT_KEY` (приходит с дистрибутивом MCP) и `SUPPORT_EMAIL`. Правило задаёт порог доказанности, при котором модель сама предлагает завести обращение (дефект в поставке, проверен на фактах, воспроизводится, не лечится на месте), обязательное одобрение человека перед отправкой, лимит на частоту предложений, разграничение с `/evolve` (локальная поправка поведения против дефекта продукта), учёт тегов образов и гигиену данных (ключи, ПДн и длинные листинги в обращение не попадают).
+- `support-feedback.md` — канал поддержки: команды `/support` (сообщить о проблеме в MCP-сервере или в правиле), `/supportstatus` (статус своих обращений и ответы оператора) и `/checkupdates` (проверка обновлений образов MCP и набора правил, только чтение; проактивно примерно раз в месяц). Если MCP не подключены и в `.dev.env` нет `SUPPORT_KEY`, установка / обновление / `/checkupdates` напоминают, что правила эффективнее всего работают с MCP-серверами [vibecoding1c.ru/mcp_server](https://vibecoding1c.ru/mcp_server). Обращение уходит по HTTPS на сервис поддержки и получает статус «новый»; оператор переводит его в «закрыт» и может приложить ответ. Отправка возможна, только когда в `.dev.env` заполнены **оба** параметра `SUPPORT_KEY` (приходит с дистрибутивом MCP) и `SUPPORT_EMAIL`. Правило задаёт порог доказанности, при котором модель сама предлагает завести обращение (дефект в поставке, проверен на фактах, воспроизводится, не лечится на месте), обязательное одобрение человека перед отправкой, лимит на частоту предложений, разграничение с `/evolve` (локальная поправка поведения против дефекта продукта), учёт тегов образов и гигиену данных (ключи, ПДн и длинные листинги в обращение не попадают).
 - `logging-strategy.md` — позитивная стратегия логирования: когда писать в `ЖурналРегистрации`, уровни, нейминг событий, структура `Данные`, запрет на секреты / PII, ротация.
 - `locks-and-transactions.md` — управляемые блокировки, границы транзакций, фиксированный порядок блокировок, предотвращение взаимных блокировок, режимы блокировок, диагностика через техжурнал.
 - `anti-patterns.md` — каталог 1С анти-паттернов и рубрика код-ревью.
@@ -316,7 +390,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - `git-safety.md` — безопасность Git (запрет AI-атрибуции, секретов, деструктивных команд без подтверждения), эталонный `.gitattributes` для 1С (EOL) и протокол ренормализации после импорта из хранилища.
 - `data-separation.md` — аудит разделения данных (SaaS / `ОбщиеРеквизиты`-разделители), защита от межтенантных утечек в фоновых заданиях, временном хранилище и обменах.
 - `rls-performant-bsp.md` — подключение объектов и расширений к производительному RLS БСП (`ТаблицыЗначенийДоступа`) и диагностика падений списков.
-- `log-analysis.md` — разбор ЖР и ТЖ (`TLOCK`, `TDEADLOCK`, `DBMSSQL`, `EXCP`): таймлайн, связывание с кодом, отделение первопричины от каскада откатов.
+- `log-analysis.md` — разбор ЖР и ТЖ (`TLOCK`, `TDEADLOCK`, `DBMSSQL`, `EXCP`): таймлайн, связывание с кодом, отделение первопричины от каскада откатов, потоковый рецепт разбора `rphost_*.log` (граф ожиданий `WaitConnections → t:connectID`, топ контекстов и SQL-шаблонов, проверки `planSQLText` и шаблоны `logcfg.xml`).
 - `localization.md` — локализация 1С (`НСтр`, `СтрШаблон`, `DefaultLanguage` / `LanguageCode` / `LocaleCode`, сохранение переводов в метаданных, `ДЛФ`).
 - `edt-pitfalls.md` — боевые грабли 1C:EDT (безопасные режимы `write_module_source`, монополия на ИБ, ошибки `zip:///`, большие конфигурации, кеш `rphost`, маршрутизация фасадного плагина `ai-edt`).
 
@@ -343,15 +417,15 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - **Табличные документы, MXL** (`mxl-manage.md`) — макеты, печатные формы, декомпиляция MXL.
 - **Роли и права** (`role-manage.md`) — права, RLS, разграничение доступа.
 - **Внешние обработки и отчёты** (`epf-manage.md`) — каркас, сборка, дамп EPF/ERF.
-- **Конфигурации и расширения** (`cf-manage.md`, `cfe-manage.md`) — создание, диффы, патчи, регистрация в БСП (`bsp-manage.md`).
+- **Конфигурации и расширения** (`cf-manage.md`, `cfe-manage.md`) — создание, диффы, патчи, обновление исходников из бинарного `.cfe`, регистрация в БСП (`bsp-manage.md`).
 - **Состояние поддержки** (`support-manage.md`) — типовые «на замке», снятие с поддержки, включение возможности изменения. Мутирующие скрипты скилла сами отказываются править заблокированный объект поставщика и ведут сюда либо в расширение.
 - **Пакеты XDTO** (`xdto-manage.md`) — анализ пакета и типов, сборка из XSD, выгрузка схемы, точечная правка, валидация. Для обменов, интеграций и веб-сервисов.
-- **Базы данных** (`db-manage.md`) — реестр, создание, запуск, загрузка/выгрузка ИБ, DT-бэкапы.
+- **Базы данных** (`db-manage.md`) — реестр, создание, запуск, загрузка/выгрузка ИБ, изолированные снимки в `.build/` (`db-fetch`), DT-бэкапы.
 - **Подсистемы и командный интерфейс** (`subsystem-manage.md`, `interface-manage.md`).
 - **Макеты и шаблоны, справка** (`template-manage.md`, `help-manage.md`); паттерны БСП — в стандарте `dev-standards-architecture` (§4) и в `mcp-1c-tools/docs/1c-ssl-mcp.md`.
 - **Запросы** — написание новых (`query-writing.md`) и оптимизация (`query-optimization.md`).
 - **Веб-публикация** (`web-manage.md`) — публикация/снятие, статус, smoke-тесты для Apache/IIS. Для четырёх Apache-операций есть Python-варианты: publish, info, stop, unpublish. Они используют отдельно установленный совместимый Apache и веб-расширение 1С, работают с локальной публикацией и управляют только собственным подтверждённым процессом.
-- **Распаковка бинарников без платформы 1С** — домен в таблице диспетчера указывает на standalone-скилл **`v8unpack-cf`** (skill-local `docs/v8unpack-cf.md` — тонкий pointer); извлечение и сборка CF/CFE/EPF через Python-утилиту `v8unpack`.
+- **Распаковка бинарников без платформы 1С** — домен в таблице диспетчера указывает на standalone-скилл **`v8unpack-cf`** (skill-local `docs/v8unpack-cf.md` — тонкий pointer); извлечение и сборка CF/CFE/EPF через Python-утилиту `v8unpack` и headless-распаковка поставок/обновлений `.efd` → `.cf`/`.cfu` на чистом Python 3 stdlib (`scripts/unpack_efd.py`).
 
 #### Реестр операций: что скилл умеет менять
 
@@ -373,11 +447,11 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 ### Сопутствующие скиллы
 
 - **[`1c-form-design`](content/skills/1c-form-design/SKILL.md)** помогает расположить поля управляемой формы в порядке ввода, выделить итоги в варианте отчёта СКД и проверить, как печатная форма MXL разбивается на страницы. [Примеры и команда установки в DSH](#дизайн-форм-1с-на-трёх-примерах).
-- **`1c-repository-manage`** — работа с хранилищем конфигурации 1С: отчёт о состоянии, история версий, сравнение, захват / получение / помещение / отмена захвата точных списков объектов, выгрузка версии в CF/CFE. Активируется явным признаком `REPOSITORY_PATH` в `.dev.env` и распространяет на весь процесс разработки дисциплину «захват до правки, помещение после проверки» (`docs/repo-sdlc.md`). Пока режим хранилища включён, **отключать конфигурацию от хранилища запрещено** (`/ConfigurationRepositoryUnbindCfg` и любой эквивалент) — отказ корректный исход, обход через опустошение `REPOSITORY_PATH` тоже запрещён. Все операции — через PowerShell-скрипт `repo-ops.ps1`, который сам строит XML списка объектов, читает кодировки `/Out`, ловит ошибки за нулевым кодом возврата и требует двойного подтверждения для `-force`; ad-hoc строки `/ConfigurationRepository*` — дефект.
+- **`1c-repository-manage`** — работа с хранилищем конфигурации 1С: отчёт о состоянии, история версий и её аудит (`-Operation history -Audit` / офлайн `-Operation audit -ReportFile` / `repo-history-audit.ps1`: пустые комментарии, коммиты без номера задачи, удаления объектов, правки одного объекта разными авторами подряд, сверка с одобренным списком задач; идея из `vgtitov/bsl-ai-toolkit v2.10.0`, MIT), сравнение, захват / получение (включая фоновое полное получение `-FullConfig -ConfirmFullUpdate` и проверку `-Operation job-status -JobDir`) / помещение / отмена захвата точных списков объектов (при `-Force -ConfirmDiscardChanges` с отдельным `/UpdateDBCfg`, если не указан `-SkipDbUpdate`), выгрузка версии в CF/CFE. Активируется явным признаком `REPOSITORY_PATH` в `.dev.env` и распространяет на весь процесс разработки дисциплину «захват до правки, помещение после проверки» и git-чекпоинты до/после операций хранилища без коммита отменяемых правок (`docs/repo-sdlc.md`). Пока режим хранилища включён, **отключать конфигурацию от хранилища запрещено** (`/ConfigurationRepositoryUnbindCfg` и любой эквивалент) — отказ корректный исход, обход через опустошение `REPOSITORY_PATH` тоже запрещён. Все операции — через PowerShell-скрипт `repo-ops.ps1`, который сам строит XML списка объектов, читает кодировки `/Out`, ловит ошибки за нулевым кодом возврата и требует двойного подтверждения для `-force`; ad-hoc строки `/ConfigurationRepository*` — дефект.
 - **`mcp-1c-tools`** — роутер MCP-серверов экосистемы 1С: таблица «потребность → скилл операции» и fallback-цепочка (`graph → code-metadata → нативные Grep / Glob / Read` после ограниченного промаха). Каталог серверов вынесен в `docs/server-catalog.md` и нужен только для незнакомого сервера или дополнительной интеграции. Работа только с памятью использует прямой вход `project-memory.md`.
 - **Скиллы операций** (по одному на типовую операцию, каждый с точными именами аргументов своих инструментов, примерами вызовов в JSON и `allowed-tools`): **`1c-code-search`** — поиск BSL-кода, структуры модуля, членов контекста; **`1c-meta-info`** — факты об объекте метаданных (паспорт, реквизиты, колонки табличных частей, поиск по категории и описанию); **`1c-impact`** — использования, цепочки вызовов, влияние изменений, слои расширений; **`1c-form-inspect`** — чтение форм, артефактов, XSD и спецификаций форматов; **`1c-validate`** — цепочка валидаторов `syntaxcheck_file → check_1c_code → review_1c_code` и `verify_xml` в бюджете политики; **`1c-platform-help`** — справка платформы, проверка платформенной возможности, выбор публичного API БСП по версии и контексту исполнения, стандарты, ИТС; **`1c-templates-memory`** — шаблоны как база и память проекта; **`1c-live-ib`** — запросы и фрагменты в живой ИБ, последняя ошибка журнала. Как сервер отвечает — так агент действует: таблица «ответ сервера → действие» в `content/rules/mcp-policy.md`.
 - **`caveman`** — стиль общения: краткие рабочие ответы на русском, без лишнего объяснения. По умолчанию (`.dev.env` `CAVEMAN=auto`) включён на задачах разработки (реализация, отладка, деплой) и выключен на ревью / анализе / аудите / документации, где результатом является читаемый текст; `CAVEMAN=on` включает его на всех задачах; `CAVEMAN=off` отключает автоактивацию полностью. Явные команды `/caveman` работают в любом режиме.
-- **`1c-layout-from-excel`** — перенос печатного шаблона из `.xlsx` в макет MXL (`Template.xml`) через структурный разбор `OfficeCLI` (`/install-officecli`) и `mxl-compile` (`1c-metadata-manage`), с фиксацией границ переноса и data-contract проверкой данных до вывода.
+- **`1c-layout-from-excel`** — перенос печатного шаблона из `.xlsx` в макет MXL (`Template.xml`) через структурный разбор `OfficeCLI` (`/install-officecli`) и `mxl-compile` (`1c-metadata-manage`), с фиксацией границ переноса и data-contract проверкой данных, а также BSL-паттерн чтения и записи многолистовых `.xlsx` через `ТабличныйДокумент` и `ПакетОтображаемыхДокументов` вместо `COMОбъект("Excel.Application")`.
 - **`img-grid-analysis`** — наложение пронумерованной сетки на изображение для определения пропорций колонок. Используется при генерации MXL-макетов из скриншотов или сканов печатных форм; даёт коэффициенты ширины колонок для JSON-DSL компилятора.
 - **`mermaid-diagrams`** — практическое руководство по диаграммам Mermaid, совместимым с большинством рендереров (плюс ASCII-сайдкары для просмотра в чистом Markdown).
 - **`powershell-windows`** — правила скриптинга в Windows PowerShell (разделители команд, кавычки путей, замены `curl`/`timeout`/`&&`, Docker, HTTP, JSON). Подгружается, когда правила выполняют shell-команды на Windows.
@@ -389,8 +463,8 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - **`1c-ui-regression`** — сохраняемые UI-тесты с проверками результата и отчётом, запускаемые без агента через проверенный runner проекта. Модель выбирает навык по полезности повторного прогона; политика `UI_TESTING` сохраняется.
 - **`1c-business-tests`** — сохраняемые тесты расчётов, запросов и бизнес-логики: ожидаемые результаты, тестовые данные, запуск и очистка через разрешённый процесс. Необязательный навык на усмотрение модели; дополняет целевые проверки Gate 3a.
 - **`1c-change-package`** — изменение, которое вносит или проверяет человек, а не агент: пакет ручного внесения для Конфигуратора (пары «Найти» / «Заменить целиком на», таблицы реквизитов и элементов формы, проверка после внесения, откат) или ревью-дифф с таблицей «Сейчас / Предлагается». Для объектов на замке, бинарных форм, чужой блокировки в хранилище и доступа только через MCP. Идея из `AzeevAN/mcp-1c` (Apache-2.0).
-- **`v8unpack-cf`** — распаковка и сборка бинарных файлов 1С (CF / CFE / EPF) в человекочитаемые исходники (JSON + BSL) через Python-утилиту `v8unpack` **без платформы 1С**. Используется, когда на руках только бинарник, а инфобазы / Конфигуратора / `ibcmd` нет; для выгрузки из работающей инфобазы через платформу — правило `getconfigfiles`. Требует Python и пакет `v8unpack`. Отдельная обычная форма — навык `form-ordinary`.
-- **`form-ordinary`** — обычные (неуправляемые) формы 1С 8.x: `Form.bin` и `form.frm` из выгрузки. Перевод формы в JSON и обратно байт в байт по карте формата, проверка, правка списком операций (кнопки, элементы, колонки, страницы, обработчики, реквизиты, любое свойство по имени), создание формы по описанию, расчёт раскладки и отрисовка в SVG/PNG «до | после», линтер оформления, досье формы для разбора, сборка `Form.bin` без конфигуратора и `epf-copyinfo` для обработки, собранной `ibcmd`. Взят из [dreamadv81/form-ordinary](https://github.com/dreamadv81/form-ordinary) (MIT, закреплённый коммит, см. `content/skills/form-ordinary/NOTICE.md`). Нужен Python 3.12+, сторонние пакеты не нужны; MCP-пара `unpack_ordinary_form` / `build_ordinary_form` осталась запасным путём.
+- **`v8unpack-cf`** — распаковка и сборка бинарных файлов 1С (CF / CFE / EPF) в человекочитаемые исходники (JSON + BSL) через Python-утилиту `v8unpack` **без платформы 1С**, а также headless-распаковка поставок/обновлений `.efd` → `.cf`/`.cfu` через встроенный `scripts/unpack_efd.py` на чистом Python 3 stdlib (по MIT `RovioGrasmin/unpack-efd` v1.1, см. `NOTICE.md`). Используется, когда на руках только бинарник или дистрибутив `.efd`, а инфобазы / Конфигуратора / `ibcmd` нет; для выгрузки из работающей инфобазы через платформу — правило `getconfigfiles`. Для `.efd` достаточно Python 3.8+ stdlib; для CF/CFE/EPF требуется пакет `v8unpack`. Отдельная обычная форма — навык `form-ordinary`.
+- **`form-ordinary`** — обычные (неуправляемые) формы 1С 8.x: `Form.bin` и `form.frm` из выгрузки. Перевод формы в JSON и обратно байт в байт по карте формата, проверка, правка списком операций (кнопки, элементы, колонки, страницы, обработчики, реквизиты, любое свойство по имени), создание формы по описанию, расчёт раскладки и отрисовка в SVG/PNG «до | после», линтер оформления, досье формы для разбора, сборка `Form.bin` без конфигуратора и `epf-copyinfo` для обработки, собранной `ibcmd`, а также локальные сопутствующие утилиты `tools/bindings_lint.py` (линтер привязок элементов и колонок к данным и обработчиков в `form.bsl`) и `tools/browser_preview.py` (интерактивный автономный HTML-предпросмотр в браузере с инспектором, направляющими, порядком обхода, пресетами растяжения и сравнением «До | После»). Взят из [dreamadv81/form-ordinary](https://github.com/dreamadv81/form-ordinary) (MIT, закреплённый коммит, см. `content/skills/form-ordinary/NOTICE.md`). Нужен Python 3.12+, сторонние пакеты не нужны; MCP-пара `unpack_ordinary_form` / `build_ordinary_form` осталась запасным путём.
 
 ## MCP-серверы экосистемы 1С
 
@@ -606,6 +680,27 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 Агент сохраняет документ по пути, указанному в задаче; если запрошен файл без имени — кладёт `analyst-doc.md` рядом со спецификацией изменения. Уже выполненные проверки отделяют от шагов, которые предстоит пройти принимающему.
 
 **Установка в проект и DSH.** Команда входит в каталог `content/commands/` и раскладывается установщиком при `init` / `update` под каждый активный инструмент. Для **DSH** (`adapters/dsh.yaml`) проверена установка в `.dsh/commands-1c/analyst-doc.md` — в тот же каталог, куда попадают остальные сценарии команд DSH.
+
+## Режим аналитика 1С
+
+Пакет `1c-analyst` нужен аналитику и консультанту 1С, которые пишут документы, а не код. Агент разбирает встречу, описывает процесс, готовит ТЗ, инструкцию и чек-лист приёмки. Каждый объект, реквизит и право он сверяет с реальной конфигурацией, а в тексте отделяет факты от предположений и открытых вопросов. Код BSL и метаданные в этом режиме не правятся: выгрузка 1С для аналитика только для чтения.
+
+| Команда | Что делает |
+|---|---|
+| `/analyst-init` | создаёт папку проекта аналитика: `CASES.md`, `raw/`, `wiki/`, `adr/`, `specs/`, `deliverables/` |
+| `/interview` | разбирает транскрипт, протокол или письма: факты с цитатами, гипотезы, пробелы, вопросы заказчику, риски |
+| `/process` | описывает процесс «как есть» и «как будет», связывает шаги с ролями и объектами 1С, рисует схему Mermaid или HTML/SVG |
+| `/tz` | готовит ЧТЗ, ТЗ или PRD со сверкой метаданных, прав и СКД и 2–3 вариантами решения |
+| `/manual` | пишет инструкцию пользователя или регламент по реальным формам, кнопкам и ролям |
+| `/acceptance` | составляет ручной чек-лист функциональной приёмки |
+| `/humanize` | убирает из русского текста канцелярит и машинные штампы, не трогая факты и термины 1С |
+| `/export-doc` | собирает пакет для заказчика: `.docx`, самодостаточный HTML со схемами или черновик Confluence после подтверждения |
+
+Установка: `install.ps1 packs add -Packs 1c-analyst` или команда [`/install-packs`](content/commands/install-packs.md). Правила роли лежат в `analyst-contract`, навыки — `1c-analyst-*`. Для работы с 1С:СППР есть навык `1c-analyst-sppr` (только чтение, нужен подключённый MCP СППР). Для сверки метаданных нужен граф метаданных или локальная выгрузка XML/EDT.
+
+Удобнее всего работать в [DSH](https://vibecoding1c.ru/harnesses): граф метаданных, память проекта, Jira и Confluence и маскировка персональных данных там уже настроены.
+
+В пакет входят сторонние навыки под MIT: [`diagram-design`](https://github.com/cathrynlavery/diagram-design) (HTML/SVG-схемы) и [`humanizer-ru`](https://github.com/comol/Humanizer_RU) (редактура русского текста). Структура папки проекта и разбор интервью опираются на приёмы [Romandredan/1c-analyst-bootstrap](https://github.com/Romandredan/1c-analyst-bootstrap) и [Romandredan/1c-analyst-workplace](https://github.com/Romandredan/1c-analyst-workplace). Авторство и лицензии — в [`content/packs/1c-analyst/NOTICE.md`](content/packs/1c-analyst/NOTICE.md).
 
 ## Сценарии гейтов: правило утверждает только то, что проверяет
 

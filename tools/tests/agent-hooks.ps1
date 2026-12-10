@@ -145,6 +145,15 @@ try {
     Assert-ForeignHooks 'init'
     Invoke-Installer $Project @('update')
     Assert-ForeignHooks 'update'
+    $codexHooks = Read-Json (Join-Path $Project '.codex/hooks.json')
+    $ownHandlers = @(foreach ($eventProp in $codexHooks.hooks.PSObject.Properties) {
+        foreach ($handler in @($eventProp.Value | ForEach-Object { @($_.hooks) })) {
+            if ([string]$handler.command -match 'agent-guard\.mjs') { [pscustomobject]@{ Event = $eventProp.Name; OnFailure = $handler.onFailure } }
+        }
+    })
+    Assert-True (@($ownHandlers | Where-Object { $_.Event -eq 'PreToolUse' -and $_.OnFailure -eq 'block' }).Count -eq 1) 'Codex guard PreToolUse is not onFailure:block after update'
+    Assert-True (@($ownHandlers | Where-Object { $_.Event -ne 'PreToolUse' -and $null -ne $_.OnFailure }).Count -eq 0) 'Codex onFailure leaked outside the guard PreToolUse'
+    Pass 'Codex guard PreToolUse blocks on hook failure; PostToolUse and Stop keep the default'
 
     $generator = Join-Path $Project 'native-generator.ps1'
     Write-Fixture $generator @'
@@ -353,7 +362,19 @@ try {
             '1cv8.exe DESIGNER /RestoreIB backup.dt',
             'ibcmd infobase config save /EraseData',
             'cat .env',
-            'printenv IB_PASSWORD'
+            'printenv IB_PASSWORD',
+            'git clean -fdx src/cf',
+            'taskkill /F /IM 1cv8.exe',
+            'ibcmd infobase restore --db-path=C:\ib backup.dt',
+            'Remove-Item C:\ib\1Cv8.1CD',
+            'rac infobase --cluster=abc drop --infobase=def',
+            '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnbindCfg',
+            '1cv8.exe DESIGNER /F C:\ib /ConfigurationRepositoryUnLock /force',
+            '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnLock -force',
+            '1cv8.exe DESIGNER /F C:\ib /ManageCfgSupport /DisableSupport',
+            '1cv8.exe DESIGNER /F C:\ib -ManageCfgSupport -disableSupport',
+            '1cv8.exe DESIGNER /F C:\ib -RestoreIB backup.dt',
+            '1cv8.exe DESIGNER /F C:\ib -EraseData'
         )
         $shellEvent = if ($tool -eq 'cursor') { 'beforeShellExecution' } else { 'PreToolUse' }
         $safe = Invoke-Hook $tool $shellEvent "safe-$tool" @{ command = 'git -C repo push -u origin main' } 'Bash'

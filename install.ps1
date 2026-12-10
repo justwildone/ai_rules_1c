@@ -43,8 +43,9 @@
     conflicts — those require -NonInteractive to auto-resolve).
 
 .PARAMETER InstallHooks
-    Explicit consent to install the Claude Code, Codex and Cursor completion,
-    dangerous-command and vendor-support hooks. Without this flag, interactive
+    Explicit consent to install the Claude Code, Codex, Cursor, Gemini CLI,
+    Qwen Code and GitHub Copilot CLI completion, dangerous-command and
+    vendor-support hooks. Without this flag, interactive
     init asks once; non-interactive runs leave hooks uninstalled.
 
 .PARAMETER Force
@@ -145,8 +146,12 @@ $script:CodeOwnerAnswer = $null
 $script:CodeOwnerAsked = $false
 $script:SupportKeys = @('SUPPORT_KEY', 'SUPPORT_EMAIL', 'SUPPORT_API_URL')
 $script:SupportedTools = @('dsh', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'kimi', 'qwen', 'command-code', 'cline', 'zcode', 'mimocode', 'pi', 'copilot', 'windsurf', 'roocode', 'gemini', 'kiro', 'yandex', 'other')
-$script:HookTools = @('claude-code', 'codex', 'cursor')
+$script:HookTools = @('claude-code', 'codex', 'cursor', 'gemini', 'qwen', 'copilot')
 $script:CursorHookEvents = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
+# GitHub Copilot CLI: camelCase events without an event name in the payload, so each entry passes --event.
+$script:CopilotHookEvents = @('preToolUse', 'postToolUse', 'agentStop')
+# Hosts with a flat per-event list of handlers instead of Claude-style matcher groups.
+$script:FlatHookTools = @('cursor', 'copilot')
 # OpenCode configs belong to the user, including files tracked by older
 # installers. Never migrate, rewrite or remove any of these paths.
 $script:OpenCodeConfigPaths = @('opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc')
@@ -2334,6 +2339,54 @@ function Resolve-CopyToPath {
     return $p
 }
 
+# Places one command file through the adapter `commands` section. Shared by
+# the core content/commands loop and by optional packs that ship commands, so
+# a pack command gets the same per-tool shape (Codex skill, Claude Code
+# frontmatter, user-scope warning) as a core one.
+function Invoke-PlaceCommandFile {
+    param(
+        [string]$Root,
+        [string]$SourceRoot,
+        [string]$SourcePath,
+        [string]$ContentSource,
+        [string]$CopyTpl,
+        $FmOps,
+        [string]$Mode,
+        [System.Collections.IDictionary]$Manifest,
+        [string]$Tool,
+        [hashtable]$Layouts
+    )
+    $parts = Split-FrontmatterAndBody (Read-TextFile $SourcePath)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($SourcePath)
+    if ($Mode -eq 'skill') {
+        $skillName = Get-CommandSkillName -SourceRoot $SourceRoot -Name $name
+        $targetRaw = Resolve-CopyToPath $CopyTpl $skillName
+        $skillDir = Split-Path -Parent $targetRaw
+        if (Test-ForeignSkillDir -Root $Root -TargetDir $skillDir -Manifest $Manifest) { return }
+        Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+            -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+            -FrontmatterOps $FmOps -Mode $Mode `
+            -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        if ($parts.Frontmatter -and [string]$parts.Frontmatter['userOnly'] -eq 'True') {
+            # Codex: no implicit invocation of a service command.
+            Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+                -TargetRel ($skillDir.Replace('\', '/') + '/agents/openai.yaml') `
+                -SourceBody "policy:`n  allow_implicit_invocation: false`n" -Mode 'generated' `
+                -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        }
+        return
+    }
+    $targetRaw = Resolve-CopyToPath $CopyTpl $name
+    Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+        -FrontmatterOps $FmOps -Mode $Mode `
+        -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+    # A target starting with ~/ is the user's home: shared across projects.
+    if ($CopyTpl.StartsWith('~/')) {
+        Write-Warn "  command written to user scope: $targetRaw (shared across projects)"
+    }
+}
+
 # The skill name a command gets under `commands.mode: skill` (Codex). A command
 # named like a source skill (`caveman`) cannot share that skill's directory,
 # so it is installed as `<name>-command`; every other command keeps its name.
@@ -2699,24 +2752,26 @@ $script:ModelTierKeys = [ordered]@{ coding = 'SUBAGENT_MODEL_CODING'; analysis =
 $script:ModelTierValues = $null
 
 # Recommended model profiles derived from the 1C benchmark
-# (https://onec-llm-bench.lovable.app/). Slugs are Cursor model ids; on other
-# AI clients pick the "custom" option and enter the client's own slug.
+# (https://vibecoding1c.ru/bench, results of 07.12.2026). Slugs are Grok Build
+# (formerly Cursor) model ids as listed by its model picker / `agent models`
+# on 08.12.2026; on other AI clients pick the "custom" option and enter the
+# client's own slug.
 $script:SubagentModelProfiles = [ordered]@{
-    balanced = [ordered]@{ coding = 'gpt-5.6-sol-max';               analysis = 'glm-5.2-max';     light = 'composer-2.5-fast' }
-    economy  = [ordered]@{ coding = 'glm-5.2-max';                   analysis = 'glm-5.2-max';     light = 'composer-2.5-fast' }
-    quality  = [ordered]@{ coding = 'claude-opus-4-8-thinking-high'; analysis = 'gpt-5.6-sol-max'; light = 'cursor-grok-4.5-high-fast' }
+    balanced = [ordered]@{ coding = 'grok-4.7-high';                analysis = 'deepseek-v41-flash-1017-max'; light = 'composer-2.5-fast' }
+    economy  = [ordered]@{ coding = 'deepseek-v41-flash-1017-max';  analysis = 'deepseek-v41-flash-1017-max'; light = 'composer-2.5-fast' }
+    quality  = [ordered]@{ coding = 'claude-opus-5-5-high';         analysis = 'gpt-6.2-astra-high';          light = 'grok-4.7-high-fast' }
 }
 
 function Read-SubagentModelProfile {
     # Interactive picker for subagent model tiers. Offers benchmark-based
-    # profiles (onec-llm-bench.lovable.app) with a recommended default, an
+    # profiles (vibecoding1c.ru/bench) with a recommended default, an
     # "inherit from parent" option, and a per-tier custom entry. Returns an
     # ordered hashtable tier -> model ('' = inherit / AI client default).
     $b = $script:SubagentModelProfiles['balanced']
     $e = $script:SubagentModelProfiles['economy']
     $q = $script:SubagentModelProfiles['quality']
     Write-Info ''
-    Write-Info '  Модели субагентов — рекомендации по бенчу onec-llm-bench.lovable.app (слаги для Cursor):'
+    Write-Info '  Модели субагентов — рекомендации по бенчу https://vibecoding1c.ru/bench (слаги для Grok Build, бывший Cursor):'
     Write-Info "    [1] Сбалансированный (реком.): coding=$($b.coding), analysis=$($b.analysis), light=$($b.light)"
     Write-Info "    [2] Экономия: coding/analysis=$($e.coding), light=$($e.light)"
     Write-Info "    [3] Качество: coding=$($q.coding), analysis=$($q.analysis), light=$($q.light)"
@@ -2800,7 +2855,8 @@ $script:AgentModelProfiles = [ordered]@{
     sonnet5 = 'Claude Sonnet 5'
     fable5  = 'Claude Fable 5 / Mythos 5'
     gpt56   = 'GPT-5.6'
-    gpt6    = 'GPT-6 Astra'
+    gpt6    = 'GPT-6 (Astra, Sol, Terra, Luna)'
+    deepseekglmqwen = 'DeepSeek V4 / GLM 5 / Qwen 3.6+ (без VPN)'
 }
 
 function Resolve-AgentModelSlug {
@@ -2813,7 +2869,8 @@ function Resolve-AgentModelSlug {
     # Russian spellings first (before punctuation is stripped).
     $s = $s -replace 'клод', 'claude' -replace 'опус', 'opus' -replace 'соннет', 'sonnet' `
             -replace 'сонет', 'sonnet' -replace 'фейбл', 'fable' -replace 'фабл', 'fable' `
-            -replace 'мифос', 'mythos' -replace 'астра', 'astra' -replace 'гпт', 'gpt' -replace 'опенаи', 'openai'
+            -replace 'мифос', 'mythos' -replace 'астра', 'astra' -replace 'гпт', 'gpt' -replace 'опенаи', 'openai' `
+            -replace 'дипсик', 'deepseek' -replace 'глм', 'glm' -replace 'квен', 'qwen'
     # Drop everything that is not a letter or a digit: spaces, dashes, dots,
     # underscores, slashes, '#'. This also collapses provider prefixes and
     # client-side variants into the same string ("anthropic/claude-opus-5#xhigh"
@@ -2831,6 +2888,11 @@ function Resolve-AgentModelSlug {
     if ($s -match 'sonnet5') { return 'sonnet5' }
     if ($s -match 'gpt56') { return 'gpt56' }
     if ($s -match 'gpt6' -or $s -match 'astra') { return 'gpt6' }
+    # One shared profile for DeepSeek V4, GLM 5 and Qwen 3.6+ / Qwen4. A bare
+    # family name means the current line; explicit older versions stay unmapped.
+    if ($s -match 'deepseek' -and $s -notmatch 'deepseek(v?[123]|r1|coder)') { return 'deepseekglmqwen' }
+    if ($s -match 'glm' -and $s -notmatch 'glm[1-4]') { return 'deepseekglmqwen' }
+    if ($s -match 'qwen(4(?!b)|3[6-9](?!b))' -or $s -match 'qwen$' -or $s -match 'qwenlatest') { return 'deepseekglmqwen' }
     return ''
 }
 
@@ -2843,17 +2905,19 @@ function Read-AgentModelChoice {
     Write-Info '    [2] Claude Sonnet 5             (sonnet5)'
     Write-Info '    [3] Claude Fable 5 / Mythos 5   (fable5)'
     Write-Info '    [4] GPT-5.6                     (gpt56)'
-    Write-Info '    [5] GPT-6 Astra                 (gpt6)'
-    Write-Info '    [6] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
-    Write-Info '    [7] ввести название модели самому (в любом написании)'
-    $choice = Read-Required '  Выбор модели головного агента' '6'
+    Write-Info '    [5] GPT-6 / 6.1 / 6.2           (gpt6: Astra, Sol, Terra, Luna)'
+    Write-Info '    [6] DeepSeek / GLM / Qwen       (deepseekglmqwen: модели без VPN)'
+    Write-Info '    [7] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
+    Write-Info '    [8] ввести название модели самому (в любом написании)'
+    $choice = Read-Required '  Выбор модели головного агента' '7'
     switch ($choice) {
         '1' { return 'opus5' }
         '2' { return 'sonnet5' }
         '3' { return 'fable5' }
         '4' { return 'gpt56' }
         '5' { return 'gpt6' }
-        '7' {
+        '6' { return 'deepseekglmqwen' }
+        '8' {
             $raw = Read-Required '  Название модели (Enter — не задавать)' ''
             $slug = Resolve-AgentModelSlug -Raw $raw
             if (-not $slug -and $raw) {
@@ -2985,41 +3049,9 @@ function Invoke-PlacePhase {
             $fmOps = $adapter.commands.frontmatter
             $mode = if ($adapter.commands.mode) { $adapter.commands.mode } else { 'transform' }
             foreach ($f in Get-ChildItem -File (Join-Path $SourceRoot 'content/commands') -Filter *.md) {
-                $parts = Split-FrontmatterAndBody (Read-TextFile $f.FullName)
-                $name = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
-                if ($mode -eq 'skill') {
-                    $skillName = Get-CommandSkillName -SourceRoot $SourceRoot -Name $name
-                    $targetRaw = Resolve-CopyToPath $copyTpl $skillName
-                    $skillDir = Split-Path -Parent $targetRaw
-                    if (Test-ForeignSkillDir -Root $Root -TargetDir $skillDir -Manifest $Manifest) { continue }
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    if ($parts.Frontmatter -and [string]$parts.Frontmatter['userOnly'] -eq 'True') {
-                        # Codex: no implicit invocation of a service command.
-                        Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                            -TargetRel ($skillDir.Replace('\', '/') + '/agents/openai.yaml') `
-                            -SourceBody "policy:`n  allow_implicit_invocation: false`n" -Mode 'generated' `
-                            -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    }
-                    continue
-                }
-                $targetRaw = Resolve-CopyToPath $copyTpl $name
-                # If target starts with ~/ (absolute home path), we need to write outside root
-                if ($copyTpl.StartsWith('~/')) {
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    Write-Warn "  command written to user scope: $targetRaw (shared across projects)"
-                }
-                else {
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                }
+                Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $f.FullName `
+                    -ContentSource ("content/commands/" + $f.Name) -CopyTpl $copyTpl -FmOps $fmOps -Mode $mode `
+                    -Manifest $Manifest -Tool $tool -Layouts $layouts
             }
         }
 
@@ -3192,6 +3224,18 @@ function Invoke-PlacePacks {
                         -TargetRel $target -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
                         -FrontmatterOps $fmOps -Mode $mode `
                         -Manifest $Manifest -ContentSource $srcKey -OwnerTool $tool -Layouts $Layouts
+                }
+            }
+
+            if ($pack.commands -and $adapter.commands -and $adapter.commands.copyTo) {
+                $cmdMode = if ($adapter.commands.mode) { $adapter.commands.mode } else { 'transform' }
+                foreach ($relCmd in @($pack.commands)) {
+                    $srcFile = Join-Path $packRoot $relCmd
+                    if (-not (Test-Path -LiteralPath $srcFile)) { continue }
+                    $srcKey = ('content/packs/' + $packId + '/' + ($relCmd -replace '\\', '/'))
+                    Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $srcFile `
+                        -ContentSource $srcKey -CopyTpl $adapter.commands.copyTo -FmOps $adapter.commands.frontmatter `
+                        -Mode $cmdMode -Manifest $Manifest -Tool $tool -Layouts $Layouts
                 }
             }
 
@@ -5543,7 +5587,7 @@ function Get-SourceVersion {
 }
 
 # ============================================================================
-# SECTION 13a: OPT-IN AGENT HOOKS (Claude Code, Codex, Cursor)
+# SECTION 13a: OPT-IN AGENT HOOKS (Claude Code, Codex, Cursor, Gemini CLI, Qwen Code, GitHub Copilot CLI)
 # ============================================================================
 
 function Get-HookConfigRel {
@@ -5552,6 +5596,9 @@ function Get-HookConfigRel {
         'claude-code' { return '.claude/settings.json' }
         'codex' { return '.codex/hooks.json' }
         'cursor' { return '.cursor/hooks.json' }
+        'gemini' { return '.gemini/settings.json' }
+        'qwen' { return '.qwen/settings.json' }
+        'copilot' { return '.github/hooks/ai-rules-1c.json' }
     }
     return ''
 }
@@ -5592,8 +5639,8 @@ function Remove-HookCommandsFromConfig {
     $events = $Config['hooks']
     foreach ($event in @($events.Keys)) {
         $items = @($events[$event])
-        if ($Tool -eq 'cursor') {
-            $kept = @($items | Where-Object { $null -ne $_ -and -not ($_.Contains('command') -and [string]$_.command -in $Commands) })
+        if ($Tool -in $script:FlatHookTools) {
+            $kept = @($items | Where-Object { $null -ne $_ -and -not (($_.Contains('command') -and [string]$_.command -in $Commands) -or ($_.Contains('bash') -and [string]$_.bash -in $Commands)) })
             if ($kept.Count -eq 0) { [void]$events.Remove($event) } else { $events[$event] = $kept }
             continue
         }
@@ -5629,8 +5676,27 @@ function Add-HookCommandsToConfig {
         }
         return
     }
-    foreach ($name in @('PreToolUse', 'PostToolUse', 'Stop')) {
-        $group = [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = $Command; timeout = 30 }) }
+    if ($Tool -eq 'copilot') {
+        if (-not $Config.Contains('version')) { $Config['version'] = 1 }
+        foreach ($name in $script:CopilotHookEvents) {
+            $entry = [ordered]@{ type = 'command'; bash = "$Command --event $name"; powershell = "$Command --event $name"; timeoutSec = 30 }
+            $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $entry
+        }
+        return
+    }
+    # Gemini CLI: BeforeTool / AfterTool / AfterAgent, timeout in milliseconds.
+    # Qwen Code: Claude-compatible names; its timeout unit is not pinned, so the host default applies.
+    $eventNames = if ($Tool -eq 'gemini') { @('BeforeTool', 'AfterTool', 'AfterAgent') } else { @('PreToolUse', 'PostToolUse', 'Stop') }
+    foreach ($name in $eventNames) {
+        $handler = [ordered]@{ type = 'command'; command = $Command }
+        if ($Tool -eq 'gemini') { $handler['timeout'] = 30000 }
+        elseif ($Tool -ne 'qwen') { $handler['timeout'] = 30 }
+        # Codex 0.173+: when the guard itself fails (crash, timeout, unusable
+        # output) the tool call is blocked instead of let through. Older Codex
+        # ignores the unknown key.
+        if ($Tool -eq 'codex' -and $name -eq 'PreToolUse') { $handler['onFailure'] = 'block' }
+        $group = [ordered]@{ hooks = @($handler) }
+        if ($Tool -eq 'gemini' -and $name -ne 'AfterAgent') { $group = [ordered]@{ matcher = '.*'; hooks = @($handler) } }
         $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $group
     }
 }
@@ -5642,7 +5708,7 @@ function Read-HookConfig {
         catch { throw "Cannot safely merge hooks into $Path — invalid JSON. The file was not changed." }
     }
     $config = [ordered]@{}
-    if ($Tool -eq 'cursor') { $config['version'] = 1 }
+    if ($Tool -in $script:FlatHookTools) { $config['version'] = 1 }
     return $config
 }
 
@@ -5661,7 +5727,12 @@ function Remove-HookToolRegistration {
         try {
             $config = Read-HookConfig -Path $path -Tool $Tool
             Remove-HookCommandsFromConfig -Config $config -Tool $Tool -Commands @($owned['commands'])
-            Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+            # .github/hooks/ai-rules-1c.json is our own file: drop it once no handler is left.
+            if ($Tool -eq 'copilot' -and (-not $config.Contains('hooks') -or @($config['hooks'].Keys).Count -eq 0)) {
+                Remove-Item -LiteralPath $path -Force
+            } else {
+                Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+            }
         }
         catch { throw "Hook config $path was not changed; removal stopped: $($_.Exception.Message)" }
     }
@@ -5709,12 +5780,18 @@ function Invoke-HooksPhase {
         Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
         $ownedCommands = if ($tool -eq 'cursor') {
             $script:CursorHookEvents | ForEach-Object { "$command --event $_" }
+        } elseif ($tool -eq 'copilot') {
+            $script:CopilotHookEvents | ForEach-Object { "$command --event $_" }
         } else { $command }
         $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($ownedCommands) }
         Write-Info "  Hooks enabled for ${tool}: completion gate, dangerous-command guard, support warning."
     }
     $Manifest['hooks'] = $hookState
     if ($selected -contains 'codex') { Write-Info '  Codex: откройте /hooks и доверьте новые команды ai_rules_1c; это обязательная защита самого Codex.' }
+    if ($selected -contains 'qwen') { Write-Info '  Qwen Code: хуки проекта работают после одобрения или доверия к папке проекта.' }
+    if ($selected -contains 'gemini') { Write-Info '  Gemini CLI: хуки проекта из .gemini/settings.json работают в доверенной папке проекта.' }
+    if ($selected -contains 'copilot') { Write-Info '  GitHub Copilot CLI: хуки читаются из .github/hooks/ai-rules-1c.json; у Copilot нет подтверждения из хука, поэтому команды с подтверждением запрещаются.' }
+    if ($selected -contains 'cursor') { Write-Info '  Grok Build (бывший Cursor): хуки работают в приложении; CLI grok запускает их, только если в разделе [features] его config.toml включён cursor_hook_entries.' }
 }
 
 function Remove-HookState {
@@ -5930,7 +6007,8 @@ function Write-RulesModelAnnouncement {
     Write-Info "/rulesmodel <модель> в чате AI-клиента (название — в любом написании; /rulesmodel auto — определить"
     Write-Info "текущую модель, /rulesmodel off — выключить профили)."
     Write-Info "Поддерживаемые профили: opus5 (Claude Opus 5), sonnet5 (Claude Sonnet 5), fable5 (Claude Fable 5),"
-    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6 Astra). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
+    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6, 6.1, 6.2: Astra, Sol, Terra, Luna), deepseekglmqwen (DeepSeek V4, GLM 5, Qwen 3.6+ —"
+    Write-Info "модели без VPN). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
     Write-Info "перерендер и перезапуск клиента не нужны. Профиль настраивает только стиль и инициативу (длина"
     Write-Info "отчётов, нарратив, делегирование, лишние самопроверки) и не ослабляет обязательные проверки."
     if ($current) {
