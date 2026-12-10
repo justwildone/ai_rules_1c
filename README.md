@@ -174,7 +174,7 @@ opencode plugin marketplace install 1c-rules
 
 Хук — команда, которую агент сам запускает до и после своих действий. В `1c-rules` эту работу делает один скрипт `agent-guard` (нужен Node.js 18+):
 
-- перед командой или чтением файла он останавливает опасные для 1С действия (список ниже) и чтение секретов, а при правке объекта на поддержке поставщика предупреждает (`SUPPORT_GUARD` в `.dev.env`: `warn` по умолчанию, `deny` или `off`);
+- перед командой он останавливает опасные для 1С действия (список ниже), если эта защита включена настройкой, а при правке объекта на поддержке поставщика предупреждает (`SUPPORT_GUARD` в `.dev.env`: `warn` по умолчанию, `deny` или `off`);
 - после правки `.bsl` и `.xml` запоминает изменённые файлы;
 - когда агент собирается закончить, требует успешную проверку синтаксиса или XML для текущего содержимого этих файлов. Продолжить работу он попросит не больше `FIX_MAX_RETRIES` раз (по умолчанию 3), после этого агент сообщает, что файлы не проверены.
 
@@ -183,38 +183,48 @@ opencode plugin marketplace install 1c-rules
 | Агент | Что защищают хуки | Где включаются |
 |---|---|---|
 | DSH | свой `agent-guard` сборки, общий реестр опасных команд | в сборке |
-| Claude Code | опасные команды, секреты, проверка перед «готово» | плагин `1c-rules` (`hooks/hooks.json`) или `install.ps1 -InstallHooks` → `.claude/settings.json` |
+| Claude Code | проверка перед «готово»; опасные команды — если защита включена | плагин `1c-rules` (`hooks/hooks.json`) или `install.ps1 -InstallHooks` → `.claude/settings.json` |
 | Codex 0.175+ | то же | плагин (`hooks/codex-hooks.json`) или `-InstallHooks` → `.codex/hooks.json`; новые хуки нужно доверить в `/hooks` |
 | Grok Build, бывший Cursor | то же | плагин (`hooks/cursor-hooks.json`) или `-InstallHooks` → `.cursor/hooks.json`; CLI `grok` запускает их только с `cursor_hook_entries` в разделе `[features]` своего `config.toml` |
 | Gemini CLI | то же | `-InstallHooks` → `.gemini/settings.json`; работают в доверенной папке проекта |
 | Qwen Code | то же | `-InstallHooks` → `.qwen/settings.json`; работают после одобрения хуков или доверия к папке проекта |
 | GitHub Copilot CLI | то же | `-InstallHooks` → `.github/hooks/ai-rules-1c.json` |
-| OpenCode, Kilo Code | только опасные команды и секреты: события остановки нет, поэтому проверки перед «готово» нет | плагин `1c-rules` (`tool.execute.before` в `plugin.mjs`) |
+| OpenCode, Kilo Code | только опасные команды, если защита включена: события остановки нет, поэтому проверки перед «готово» нет | плагин `1c-rules` (`tool.execute.before` в `plugin.mjs`) |
 | Kimi Code CLI | не подключено: хуки задаются только в пользовательском `~/.kimi-code/config.toml` | — |
 | Kiro, Cline, Windsurf (Devin Desktop) | не подключено: механизм хуков есть, но формат или работа в Windows не подтверждены | — |
 | Roo Code, Command Code, ZCode, MiMo Code, Pi, Yandex Code Assistant | нет: механизма хуков нет или он не подтверждён | — |
 
-Установщик ставит хуки только с явного согласия: флаг `-InstallHooks` или ответ «да» на его вопрос. Запуск с `-NonInteractive` без флага хуки не ставит. Пример:
+Установщик ставит хуки только с явного согласия: флаг `-InstallHooks` или `-DangerousCommandsHook` либо ответ «да» на его вопрос. Запуск с `-NonInteractive` без этих флагов хуки не ставит. Пример:
 
 ```powershell
 & C:\path\to\ai_rules_1c\install.ps1 init -Tools claude-code,gemini,copilot -InstallHooks
+```
+
+**Защита от опасных команд по умолчанию выключена.** Без неё хуки только проверяют BSL/XML перед «готово» и предупреждают об объектах на поддержке. Включить защиту можно двумя способами:
+
+- флаг установщика `-DangerousCommandsHook`: он записывает `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env` и ставит хуки, как `-InstallHooks`;
+- строка `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env`, добавленная вручную. Так защита включается и в хуках плагина.
+
+Защиту включает только значение `on`: если значение пустое, другое или ключа нет, защита выключена. Обновление правил её не включает: у тех, кто ставил хуки раньше, после обновления защита выключится, пока её не включат этой настройкой.
+
+```powershell
+& C:\path\to\ai_rules_1c\install.ps1 update -DangerousCommandsHook
 ```
 
 Хуки плагина действуют только в проекте с установленными правилами, то есть там, где есть `.ai-rules.json`. Если установщик уже подключил хуки проекта для того же агента, хуки плагина молчат, и проверка не срабатывает дважды.
 
 **Опасные команды** (полный список с причинами — [`plugins/1c-rules/hooks/dangerous-commands.json`](plugins/1c-rules/hooks/dangerous-commands.json)).
 
-Запрещены всегда:
+Когда защита включена, запрещены:
 
 - удаление или перезапись файлов `.1CD`, `.cf`, `.cfe`, `.cfu`, `.dt`, в том числе перенаправлением вывода и копированием поверх;
 - `/RestoreIB`, `/EraseData`, `ibcmd infobase restore|clear|drop`, удаление базы из кластера через `rac infobase drop`;
 - отвязка от хранилища (`/ConfigurationRepositoryUnbindCfg`), принудительное снятие захватов (`/ConfigurationRepositoryUnLock -force`), снятие с поддержки (`/ManageCfgSupport -disableSupport`);
 - рекурсивное и массовое удаление: `rm -rf`, `Remove-Item -Recurse`, `del /s`, `rmdir /s`, удаление по маске (`*`, `*.bsl`, `*.xml`) — так легко стереть выгрузку конфигурации;
 - остановка процессов 1С по имени (`1cv8`, `rphost`, `rmngr`, `ragent`, `ras`, `ibsrv`): она завершает чужие сеансы, останавливать можно только процесс с известным PID, запущенный той же командой;
-- `git reset --hard`, `git push --force`, `git clean -f`, `git checkout .` и `git restore .`;
-- чтение `.env` и `.dev.env`, вывод `IB_PASSWORD` и `REPOSITORY_PASSWORD`.
+- `git reset --hard`, `git push --force`, `git clean -f`, `git checkout .` и `git restore .`.
 
-Требуют подтверждения, если база не тестовая: прямой запуск `1cv8` в режиме `DESIGNER` или `ENTERPRISE`, `ibcmd infobase` и `ibcmd session`, изменение базы и завершение сеансов через `rac`. Обычный путь для таких операций — команды правил и `db-ops`/`web-ops`. С `INFOBASE_ROLE=test` в `.dev.env` подтверждение не нужно, с `INFOBASE_ROLE=prod` эти команды запрещены. Спросить пользователя из хука умеют только Claude Code и Grok Build. Остальные агенты такую команду запрещают и объясняют причину; проверенную команду пользователь может выполнить сам.
+Там же требуют подтверждения, если база не тестовая: прямой запуск `1cv8` в режиме `DESIGNER` или `ENTERPRISE`, `ibcmd infobase` и `ibcmd session`, изменение базы и завершение сеансов через `rac`. Обычный путь для таких операций — команды правил и `db-ops`/`web-ops`. С `INFOBASE_ROLE=test` в `.dev.env` подтверждение не нужно, с `INFOBASE_ROLE=prod` эти команды запрещены. Спросить пользователя из хука умеют только Claude Code и Grok Build. Остальные агенты такую команду запрещают и объясняют причину; проверенную команду пользователь может выполнить сам.
 
 ## Как попросить агента поставить правила
 
@@ -284,7 +294,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
   2. **ИБ, развёртывание, EDT, хранилище и UI** — `PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `INFOBASE_ROLE` (`dev|test|prod`), `IB_USER`/`IB_PASSWORD`, `EXTENSION_NAME` / `EXTENSION_NAMES`, `EXPORT_PATH`, `EXTENSIONS_PATH`, `DT_SNAPSHOT_PATH`, `RELEASE_PATH`, `LOG_PATH`, `RESULT_PATH`, `INFOBASE_PUBLISH_URL`, `UI_TESTING` (`essential` по умолчанию / `auto` / `manual` / `off`), `MCP_QA_CLIENT_VISIBLE` (видимое по умолчанию), `USE_EDT` (спрашивается только при создании `.dev.env`), `IBCMD_CONFIG`, `PLATFORM_ARGS`/`IBCMD_ARGS`, `SUPPORT_GUARD` (`deny` по умолчанию), `SUPPORT_GUARD_HOOK`, `NEW_OBJECT_POSITION` (`end` по умолчанию), `V8_XSD_PATH`, `REPOSITORY_*`.
   3. **Модели и оркестрация** — `AGENT_MODEL` (fallback, если агент не знает свою модель; `off` выключает профили; переключает `/rulesmodel`), `SUBAGENT_MODEL_CODING` / `_ANALYSIS` / `_LIGHT` (профиль по бенчу <https://vibecoding1c.ru/bench>; без явного `SUBAGENT_MODEL_ANALYSIS` ревьюеры `1c-code-reviewer`/`1c-arch-reviewer` отключены), `ORCHESTRATION` (`standard` по умолчанию / `economy`, `/economymode`).
   4. **Процесс разработки** — `CODE_OWNER` (`user` по умолчанию / `agent`, спрашивается при установке и обновлении, если ключа нет), `QUICKFIX_MAX_LINES` (40), `FIX_MAX_RETRIES=3` (число повторов после исправления ошибки, от 1 до 10), `DEBUG_FAST_PATH` (`standard`), `VERIFICATION_DEPTH` (`standard` по умолчанию / `lite` / `full`, `/sdlc`), `CAVEMAN` (`auto` по умолчанию / `on` / `off`, `/caveman`), `METADATA_PREVIEW` (`auto` по умолчанию — только пересборка с `-Force` / `on` / `off`, `/previewmode`).
-  5. **Канал поддержки** — `SUPPORT_KEY`, `SUPPORT_EMAIL`, `SUPPORT_API_URL` (дописываются пустыми, не спрашиваются на установке; используются в `/support` и `/supportstatus`). Пустой `SUPPORT_API_URL` означает сервис поддержки на французском сервере: `https://tickets.104-249-10-238.sslip.io:9444`. Ключ и текст обращения уходят только по HTTPS: `http://` допустим лишь для локального `localhost`, старый адрес `http://104.249.10.238:18082` из `config.env` MCP читается как пустое значение, а `/doctor` предупреждает о любом http-адресе, кроме localhost (включая старый).
+  5. **Канал поддержки** — `SUPPORT_KEY`, `SUPPORT_EMAIL`, `SUPPORT_API_URL` (дописываются пустыми, не спрашиваются на установке; используются в `/support` и `/supportstatus`). Пустой `SUPPORT_API_URL` означает сервис поддержки на французском сервере: `http://104.249.10.238:18082`. Заданный адрес используется как есть — HTTPS-вход `https://tickets.104-249-10-238.sslip.io:9444` тоже работает.
   6. **Политика инструментов** — `TOOL_*` (`auto` по умолчанию / `off` / `required` для каждого MCP/CLI-провайдера).
   Установщик создаёт `.dev.env` на `init`, автодетектирует `PLATFORM_VERSION`, `PLATFORM_PATH` и `PREFIX`, в `-NonInteractive` записывает значения по умолчанию: `USE_EDT` по дереву проекта (`true`, если есть проект EDT и нет выгрузки Конфигуратора, иначе `false`), `CODE_OWNER=user`.
 - **Проверка избыточной сложности** — [`/ponytail-review`](content/commands/ponytail-review.md): адаптированная команда Ponytail, которая предлагает обоснованные упрощения без изменения файлов. Без аргументов проверяет текущий Git diff; `/ponytail-review <путь>` — выбранный файл или каталог. Сохраняет проектные правила поиска и проверок, дополняет обычное ревью корректности.
@@ -357,7 +367,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 - `query-design.md` — единая точка входа для работы с запросами; выбирает companions (`dev-standards-architecture.md §3`, skill `query-writing` / `query-optimization`, `anti-patterns`).
 - `metadata-xml-workarounds.md` — типовые ошибки при ручной генерации метаданных XML (отсутствие `LineNumber` в табличных частях, опечатка `PagesGroupExtInfo`, обязательный `Page.enabled`, уникальность UUID).
 - `tooling-playbooks.md` — пошаговые MCP-плейбуки под типовые задачи (написание кода, ревью, архитектура, исправление ошибок, оптимизация, рефакторинг — включая методику безопасного рефакторинга и обязательный impact-анализ, метаданные XML, формы, интеграции, документация, сравнение версий платформы).
-- `mcp-first-search.md` — дисциплина MCP-first поиска по исходникам 1С: цепочка приоритетов (граф → code-metadata → нативные инструменты) и обязательная заметка «что было испробовано» перед fallback на `Grep` / `Glob` / поиск файлов по маске / чтение модулей целиком. Приоритет ограниченный, а не запрет: без подключённых MCP-серверов, после промаха настроенного запроса или при устаревшем индексе нативные поиск и чтение применяются сразу (одна строка обоснования).
+- `mcp-first-search.md` — дисциплина MCP-first поиска по исходникам 1С: карта «rg или MCP» (разбор вызовов, перехватов расширений и структуры объектов — через MCP; текст, подсчёты и список изменённых файлов — через `rg` и `git diff` по корню базы и каждому расширению), цепочка приоритетов (граф → code-metadata → нативные инструменты) и обязательная заметка «что было испробовано» перед fallback на `Grep` / `Glob` / поиск файлов по маске / чтение модулей целиком. Приоритет ограниченный, а не запрет: без подключённых MCP-серверов, после промаха настроенного запроса или при устаревшем индексе нативные поиск и чтение применяются сразу (одна строка обоснования).
 - `edt-workflow.md` — EDT-ветка свода: включается флагом `USE_EDT=true` в `.dev.env`. Определение формата исходников (выгрузка XML Конфигуратора vs EDT-формат `src/**/*.mdo`) до любых действий с метаданными; правка метаданных в EDT-дереве только через EDT-MCP / интерфейс EDT / подтверждённый цикл export→XML→import (правка `*.mdo` руками запрещена); синхронизация «модель EDT ↔ диск» (`resync_to_disk`); маршрутизация между MCP-комплектом 1С и EDT-MCP; валидация средствами EDT вместо `verify_xml` для MDO; один владелец обновления ИБ (`update_database` EDT **или** `/update1cbase`); снимки форм, git и связка «ветка ↔ ИБ»; согласие на деструктивные операции не отключать. При `USE_EDT=false` правило не применяется и EDT не предлагается.
 - `ui-testing-tools.md` — порядок путей UI-проверок: QA MCP (`1c-qa`) в тонком клиенте → веб-клиент (`agent-browser`, затем встроенный browser MCP) → `agent-desktop` только для окон вне клиента; перед веб-тестами обязательный preflight с запросом `/install-agent-browser`, если его нет; запрет самодельного screenshotter/OCR.
 - `qa-testclient.md` — тест-клиент 1С для QA MCP: сценарии с agent-desktop и без него, запуск и остановка скриптом `qa-testclient.ps1`, видимое или скрытое окно и когда оно становится видимым, режим наблюдения, скриншоты ключевых состояний, ловушка лицензии разработчика, подтверждение данных через `1c-data-mcp`.
