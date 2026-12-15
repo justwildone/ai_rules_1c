@@ -92,6 +92,10 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Local fix `2026-12-14` — extension compatibility and UUID mapping
+
+`cfe-validate.ps1 -ConfigPath` (check 18) compares explicit `Version…` modes numerically. An extension mode above the base configuration's `CompatibilityMode` is an error. With `KeepMappingToExtendedConfigurationObjectsByIDs=false`, a different UUID for a same-name object or subobject raises a warning and property checks continue. Missing objects still fail validation. Keep this local change on the next upstream sync.
+
 ### Local feature `2026-12-07` — update/import extension sources from binary `.cfe` (`cfe-update-from-bin`)
 
 Added clean-room local tool `tools/1c-cfe-manage/scripts/cfe-update-from-bin.ps1` (v1.0) to update existing extension XML sources (or import into a new directory) directly from a binary `.cfe` file without touching any working infobase:
@@ -574,6 +578,11 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Local changes `2026-12-14` — protected removals and reference lists
+
+- `meta-remove` v1.18 checks subsystem content for ten protected kinds and refuses referenced objects even with `-Force`. The shared scanner handles `pal:` and UUID-only XML values. The existing configuration property scan covers `DefaultStyle`.
+- `meta-edit` v1.80 and `meta-validate` v1.51 (PowerShell and Python) support `Sequence.Documents` and `FunctionalOptionsParameter.Use`. The compiler already emits both lists. Keep the scalar `Use` of other kinds separate.
+
 ### Local feature `2026-12-07` — `meta-copy`, `meta-rename` and shared `MetadataReferences.ps1`
 
 Two new local PowerShell tools (`tools/1c-meta-copy/scripts/meta-copy.ps1` v1.0, `tools/1c-meta-rename/scripts/meta-rename.ps1` v1.0) plus a shared reference-matching/rewriting library (`tools/_common/MetadataReferences.ps1`), written clean-room without copying external code:
@@ -966,6 +975,10 @@ The PowerShell scripts under `tools/1c-subsystem-manage/scripts/` were refreshed
 - Validators got the universal improvements described in `role-manage.md` → "Recent Additions" (one-liner output by default, `-Detailed`, folder path auto-resolution).
 
 ## support-manage.md
+
+### Upstream review 2026-12-15 (17c3b52) — OpenCode hooks
+
+[`abc5c3d...17c3b52`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/abc5c3dcb68b...17c3b527ae63) adds an optional OpenCode plugin for `support-guard` and `skill-suggester`. The plugin and its installer (`scripts/switch.py opencode --hooks`) are outside the scope of this skill. The vendored scripts and the upstream `hooks/support-guard.mjs` used by our Claude Code port are unchanged.
 
 ### Upstream sync `2026-11-01` (`2e75b0f`)
 
