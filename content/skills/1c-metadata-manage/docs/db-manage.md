@@ -66,7 +66,6 @@ File is placed at the project root (next to `.git/`).
       "server": "srv01",
       "ref": "MyApp_Test",
       "user": "Admin",
-      "password": "123",
       "aliases": ["test", "тест"]
     }
   ],
@@ -170,7 +169,7 @@ Remove from `databases` array by id. If removed was `default` — ask for new de
 
 #### Show Database Details
 
-Output all fields for a specific database.
+Show all fields of the selected database. In the output only, replace every non-empty password with `***`. This applies to `password`, `repository.password` and `extensions[].repository.password`. Leave empty values empty and the registry unchanged.
 
 ---
 
@@ -219,8 +218,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | Extra Parameter | Description |
 |-----------------|-------------|
 | `-UseTemplate <file>` | Create from template (.cf or .dt) |
-| `-AddToList` | Add to 1C infobase list |
-| `-ListName <name>` | Name in the infobase list |
+| `-AddToList` | Add to 1C infobase list (`1cv8` only; under `ibcmd` it prints `[WARN]` and the base is still created) |
+| `-ListName <name>` | Name in the infobase list (`1cv8` only; implies `-AddToList`) |
 
 After creation: offer to register via `1c-db-manage add`.
 
