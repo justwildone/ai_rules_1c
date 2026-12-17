@@ -150,6 +150,9 @@ param(
 
 $script:ProtocolVersion = '1.1'
 $script:ManifestFileName = '.ai-rules.json'
+# Release stamp of a source without `.git`: `git archive` and GitHub ZIP downloads
+# fill `$Format:%H$` through export-subst; a bundler (the DSH build) writes the sha.
+$script:ReleaseStampFileName = '.ai-rules-release'
 $script:AgentsMdFileName = 'AGENTS.md'
 $script:UserRulesFileName = 'USER-RULES.md'
 $script:MemoryFileName = 'memory.md'
@@ -2729,6 +2732,8 @@ function Invoke-PlaceArtifactFile {
         source        = $ContentSource
         installedHash = $hash
     }
+    $stamp = Get-SourceFileStamp $SourcePath
+    if ($stamp) { $entry['sourceHash'] = $stamp }
     $owners = @(Merge-ManifestOwners -Entry $previousEntry -OwnerTool $OwnerTool)
     if ($owners.Count -gt 0) { $entry['owners'] = $owners }
     $Manifest.files[$TargetRel] = $entry
@@ -2804,6 +2809,8 @@ function Invoke-PlaceSkill {
             source        = $ContentSource
             installedHash = (Get-FileSha256 $destFull)
         }
+        $stamp = Get-SourceFileStamp $sf.FullName
+        if ($stamp) { $entry['sourceHash'] = $stamp }
         $owners = @(Merge-ManifestOwners -Entry $previousEntry -OwnerTool $OwnerTool)
         if ($owners.Count -gt 0) { $entry['owners'] = $owners }
         $Manifest.files[$key] = $entry
@@ -5688,17 +5695,59 @@ function Load-Adapters {
     return $result
 }
 
+# The release commit sha of the source: `git rev-parse HEAD` of a clone, else the
+# sha in `.ai-rules-release`, else `local`. `/checkupdates` compares it with the
+# GitHub HEAD, so it is a plain sha, never `git describe` output (`<tag>-N-g<sha>`).
 function Get-SourceVersion {
     param([string]$SourceRoot)
     $gitDir = Join-Path $SourceRoot '.git'
     if (Test-Path $gitDir) {
         try {
-            $ver = & git -C $SourceRoot describe --tags --always 2>$null
-            if ($LASTEXITCODE -eq 0 -and $ver) { return $ver.Trim() }
+            # No pipeline: `| Select-Object -First 1` stops git early and Windows
+            # PowerShell 5.1 then reports exit code -1 for a clean run.
+            $lines = @(& git -C $SourceRoot rev-parse HEAD 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $lines.Count -gt 0) {
+                $ver = ([string]$lines[0]).Trim()
+                if ($ver -match '^[0-9a-f]{40}$') { return $ver.ToLowerInvariant() }
+            }
         }
         catch {}
     }
+    $stamp = Join-Path $SourceRoot $script:ReleaseStampFileName
+    if (Test-Path -LiteralPath $stamp -PathType Leaf) {
+        $sha = ([string](Read-TextFile $stamp)).Trim()
+        if ($sha -match '^[0-9a-f]{7,40}$') { return $sha.ToLowerInvariant() }
+    }
     return 'local'
+}
+
+# Short hash of the source file a managed copy was placed from (`sourceHash`).
+# Copies of one source in several adapters differ by adapter transforms, so
+# doctor compares this stamp, not `installedHash`, to find a stale copy.
+$script:SourceStampCache = @{}
+function Get-SourceFileStamp {
+    param([string]$Path)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    if (-not $script:SourceStampCache.ContainsKey($Path)) {
+        $script:SourceStampCache[$Path] = ([string](Get-FileSha256 $Path)).Substring(0, 12).ToLowerInvariant()
+    }
+    return $script:SourceStampCache[$Path]
+}
+
+# Source version each tool's copies were placed from. doctor compares it with
+# `version` and `tools` to find copies an update left behind.
+function Set-ManifestToolVersions {
+    param(
+        [System.Collections.IDictionary]$Manifest,
+        [string[]]$Tools,
+        [string]$Version
+    )
+    $map = [ordered]@{}
+    if ($Manifest.Contains('toolVersions') -and $Manifest['toolVersions'] -is [System.Collections.IDictionary]) {
+        foreach ($k in $Manifest['toolVersions'].Keys) { $map[$k] = $Manifest['toolVersions'][$k] }
+    }
+    foreach ($t in $Tools) { if ($t) { $map[$t] = $Version } }
+    $Manifest['toolVersions'] = $map
 }
 
 # ============================================================================
@@ -5933,6 +5982,18 @@ function Invoke-Init {
     }
 
     $activeTools = Invoke-Detection -Root $Root -RequestedTools $RequestedTools
+    # Re-init keeps every installed tool, like `add`: `init -Tools dsh` (what
+    # `/rules1c deploy` passes) beside Cursor installs dsh next to it. Replacing
+    # the list made the next update re-place dsh only and drop the Cursor copies
+    # from the manifest, stale. A tool is dropped with `remove -Tool <id>`.
+    if ($existing -and $existing.tools) {
+        $installed = @(@($existing.tools) | Where-Object { $_ -in $script:SupportedTools })
+        $kept = @($installed | Where-Object { $activeTools -notcontains $_ })
+        if ($kept.Count -gt 0) {
+            Write-Info ("Keeping installed tools: " + ($kept -join ', ') + " (to drop one: install.ps1 remove -Tool <id>)")
+            $activeTools = @(@($installed) + @($activeTools) | Select-Object -Unique)
+        }
+    }
     Write-Info ("Active tools: " + ($activeTools -join ', '))
 
     $adapters = Load-Adapters -SourceRoot $sourceRoot -Tools $activeTools
@@ -5981,6 +6042,7 @@ function Invoke-Init {
         $manifest = New-Manifest -Source $sourceRoot -Version $version
     }
     $manifest.tools = @($activeTools)
+    Set-ManifestToolVersions -Manifest $manifest -Tools $activeTools -Version $version
     $manifest.foreignFiles = $foreign
     $manifest.integrations = $integrations
     $existingPacks = if ($existing -and $existing.Contains('packs') -and $existing['packs']) { @($existing['packs']) } else { @() }
@@ -6731,6 +6793,7 @@ function Invoke-Update {
     $manifest.updatedAt = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     $manifest.lastChannel = $script:LastChannel
     $manifest.version = Get-SourceVersion -SourceRoot $sourceRoot
+    Set-ManifestToolVersions -Manifest $manifest -Tools $activeTools -Version $manifest.version
 
     Write-Manifest -Root $Root -Manifest $manifest
 
@@ -6825,6 +6888,7 @@ function Invoke-Add {
 
     # Update tools list
     $manifest.tools = @($manifest.tools) + $NewTool
+    Set-ManifestToolVersions -Manifest $manifest -Tools @($NewTool) -Version (Get-SourceVersion -SourceRoot $sourceRoot)
 
     # Refresh AGENTS.md against the FULL active tool set so that the
     # canonical rules dir resolution sees existing tools too, not only the
@@ -6936,7 +7000,11 @@ function Invoke-Remove {
 
     if ($ScopeTool) {
         Remove-HookToolRegistration -Root $Root -Manifest $manifest -Tool $ScopeTool
-        if ($ScopeTool -notin $manifest.tools) { Write-Warn "$ScopeTool is not installed."; return }
+        $leftover = ($manifest.Contains('toolVersions') -and $manifest['toolVersions'] -is [System.Collections.IDictionary] -and
+            $manifest['toolVersions'].Contains($ScopeTool)) -or
+            ($manifest.files -and @($manifest.files.Values | Where-Object {
+                    $_ -is [System.Collections.IDictionary] -and $ScopeTool -in @(Merge-ManifestOwners -Entry $_ -OwnerTool '') }).Count -gt 0)
+        if ($ScopeTool -notin $manifest.tools -and -not $leftover) { Write-Warn "$ScopeTool is not installed."; return }
         Write-Info "Removing rules for $ScopeTool only."
         $toolPrefixes = @(".$ScopeTool/")
         # Claude uses `.claude/` but also generates `CLAUDE.md` entry; Codex uses `.codex/` + `AGENTS.md` edits; handle per-tool cleanup:
@@ -6965,8 +7033,7 @@ function Invoke-Remove {
         foreach ($rel in @($manifest.files.Keys)) {
             $entry = $manifest.files[$rel]
             if ($entry -is [System.Collections.IDictionary] -and
-                $entry.Contains('owners') -and
-                $ScopeTool -in @($entry['owners'])) {
+                $ScopeTool -in @(Merge-ManifestOwners -Entry $entry -OwnerTool '')) {
                 $toRemove += $rel
                 continue
             }
@@ -6979,8 +7046,9 @@ function Invoke-Remove {
         $removedCount = 0
         foreach ($rel in $toRemove) {
             $entry = $manifest.files[$rel]
-            if ($entry -is [System.Collections.IDictionary] -and $entry.Contains('owners')) {
-                $owners = @($entry['owners'])
+            # `owners`, or the legacy singular `ownerTool` of older manifests.
+            $owners = if ($entry -is [System.Collections.IDictionary]) { @(Merge-ManifestOwners -Entry $entry -OwnerTool '') } else { @() }
+            if ($owners.Count -gt 0) {
                 if ($ScopeTool -notin $owners) {
                     # The path is under this tool's directory but belongs to a
                     # different active tool (for example OpenCode skills stored
@@ -6990,6 +7058,7 @@ function Invoke-Remove {
                 $remainingOwners = @($owners | Where-Object { $_ -ne $ScopeTool })
                 if ($remainingOwners.Count -gt 0) {
                     $entry['owners'] = $remainingOwners
+                    if ($entry.Contains('ownerTool')) { $entry.Remove('ownerTool') }
                     continue
                 }
             }
@@ -7008,6 +7077,8 @@ function Invoke-Remove {
         }
         $manifest.tools = @($manifest.tools | Where-Object { $_ -ne $ScopeTool })
         if ($manifest.foreignFiles.Contains($ScopeTool)) { $manifest.foreignFiles.Remove($ScopeTool) }
+        if ($manifest.Contains('toolVersions') -and $manifest['toolVersions'] -is [System.Collections.IDictionary] -and
+            $manifest['toolVersions'].Contains($ScopeTool)) { $manifest['toolVersions'].Remove($ScopeTool) }
         # Rebuild AGENTS.md without this tool's contributions (we just strip block if no tools left)
         if ($manifest.tools.Count -eq 0) {
             # Delete AGENTS.md if no non-managed content
@@ -7088,6 +7159,133 @@ function Invoke-Remove {
     }
 }
 
+# doctor: copies the manifest still tracks for tools outside `tools`, tools
+# whose copies were placed from another version than `version`, and a version
+# that `/checkupdates` cannot compare. Returns the number of warnings.
+function Test-ManifestAdapterConsistency {
+    param(
+        [string]$Root,
+        [System.Collections.IDictionary]$Manifest
+    )
+    $warnings = 0
+    $version = [string]$Manifest.version
+    if ($version -notmatch '^[0-9a-f]{7,40}$') {
+        Write-Warn "  Version '$version' is not a release sha: /checkupdates cannot compare it. Run update from a git clone or a release ZIP of the rules."
+        $warnings++
+    }
+    $tools = @($Manifest.tools)
+    $owned = [ordered]@{}
+    foreach ($k in $Manifest.files.Keys) {
+        $entry = $Manifest.files[$k]
+        if (-not ($entry -is [System.Collections.IDictionary])) { continue }
+        foreach ($o in @(Merge-ManifestOwners -Entry $entry -OwnerTool '')) {
+            if (-not $owned.Contains($o)) { $owned[$o] = 0 }
+            $owned[$o]++
+        }
+    }
+    $toolVersions = [ordered]@{}
+    if ($Manifest.Contains('toolVersions') -and $Manifest['toolVersions'] -is [System.Collections.IDictionary]) { $toolVersions = $Manifest['toolVersions'] }
+    $orphans = @(@($owned.Keys) + @($toolVersions.Keys) | Where-Object { $_ -and $tools -notcontains $_ } | Select-Object -Unique)
+    foreach ($t in $orphans) {
+        $count = if ($owned.Contains($t)) { $owned[$t] } else { 0 }
+        $from = if ($toolVersions.Contains($t)) { ", placed from $($toolVersions[$t])" } else { '' }
+        Write-Warn "  $t is not in tools, but $count managed file(s) of it remain$from; update does not refresh them."
+        Write-Warn "    Keep it: install.ps1 add -Tool $t   Drop it: install.ps1 remove -Tool $t"
+        $warnings++
+    }
+    foreach ($t in $tools) {
+        if ($toolVersions.Contains($t) -and [string]$toolVersions[$t] -ne $version) {
+            Write-Warn "  $t copies were placed from $($toolVersions[$t]), the installed version is ${version}: run install.ps1 update."
+            $warnings++
+        }
+    }
+    # Copies of one source in several adapters: the same file inside a skill
+    # (`source` names the skill folder) or the same rule/agent/command file.
+    $groups = [ordered]@{}
+    $unstamped = 0
+    foreach ($k in $Manifest.files.Keys) {
+        $entry = $Manifest.files[$k]
+        if (-not ($entry -is [System.Collections.IDictionary]) -or -not $entry['source']) { continue }
+        if (-not $entry.Contains('sourceHash')) {
+            if ([string]$entry['source'] -match '^content/(rules|agents|commands|skills|packs)/') { $unstamped++ }
+            continue
+        }
+        $src = ([string]$entry['source']).Replace('\', '/')
+        $rel = ([string]$k).Replace('\', '/')
+        $leaf = $src.Split('/')[-1]
+        $at = $rel.IndexOf("/$leaf/")
+        $groupKey = if ($at -ge 0 -and -not [IO.Path]::GetExtension($leaf)) { $src + '/' + $rel.Substring($at + $leaf.Length + 2) } else { $src }
+        if (-not $groups.Contains($groupKey)) { $groups[$groupKey] = @() }
+        $edited = if ($entry.userModified) { ', edited' } else { '' }
+        $groups[$groupKey] += [pscustomobject]@{ Label = "$rel ($($entry['sourceHash'])$edited)"; Hash = [string]$entry['sourceHash'] }
+    }
+    $divergent = @($groups.Keys | Where-Object { @($groups[$_] | ForEach-Object { $_.Hash } | Select-Object -Unique).Count -gt 1 })
+    if ($divergent.Count -gt 0) {
+        Write-Warn "  Copies of $($divergent.Count) source file(s) differ between adapters (placed from different source versions or kept as edited); run install.ps1 update:"
+        foreach ($g in @($divergent | Select-Object -First 10)) {
+            Write-Warn "    ${g}: $(@($groups[$g] | ForEach-Object { $_.Label }) -join '; ')"
+        }
+        if ($divergent.Count -gt 10) { Write-Warn "    ... and $($divergent.Count - 10) more" }
+        $warnings++
+    }
+    if ($unstamped -gt 0) {
+        Write-Info "  $unstamped managed copy(ies) predate source stamps; the cross-adapter check covers them after the next update."
+    }
+
+    # Tool folders outside `tools`: untracked files there named after our
+    # rules, agents, commands or skills are copies an old init + update dropped
+    # from the manifest; they are no longer updated.
+    $folders = @(Get-ToolDetectionSignals $Root | Where-Object { $tools -notcontains $_ -and $orphans -notcontains $_ })
+    if ($folders.Count -gt 0) {
+        $names = @{}
+        foreach ($k in $Manifest.files.Keys) {
+            $entry = $Manifest.files[$k]
+            if (-not ($entry -is [System.Collections.IDictionary]) -or -not $entry['source']) { continue }
+            $src = ([string]$entry['source']).Replace('\', '/')
+            if ($src -notmatch '^content/(rules|agents|commands|skills|packs)/') { continue }
+            $names[[IO.Path]::GetFileNameWithoutExtension($src.Split('/')[-1])] = $true
+        }
+        # Adapters from the recorded source, else from the folder of this
+        # installer when that source is gone (a temp download, a moved clone).
+        $folderAdapters = $null
+        foreach ($candidate in @([string]$Manifest.source, [string]$PSScriptRoot)) {
+            if (-not $candidate -or (Test-SourceIsUrl $candidate) -or
+                -not (Test-Path -LiteralPath (Join-Path $candidate 'adapters') -PathType Container)) { continue }
+            try { $folderAdapters = Load-Adapters -SourceRoot $candidate -Tools $folders; break } catch { $folderAdapters = $null }
+        }
+        foreach ($t in $folders) {
+            $stale = 0
+            $seen = @{}
+            if ($folderAdapters -and $folderAdapters[$t]) {
+                foreach ($d in @(Get-AdapterTargetDirs $folderAdapters[$t])) {
+                    if ([IO.Path]::IsPathRooted($d)) { continue }
+                    $abs = Join-Path $Root $d
+                    if (-not (Test-Path -LiteralPath $abs -PathType Container)) { continue }
+                    foreach ($f in @(Get-ChildItem -LiteralPath $abs -Recurse -File -ErrorAction SilentlyContinue)) {
+                        $rel = (Get-InstallerRelativePath -BasePath $Root -ChildPath $f.FullName).Replace('\', '/')
+                        if ($Manifest.files.Contains($rel) -or $seen.ContainsKey($rel)) { continue }
+                        $seen[$rel] = $true
+                        # Names are matched inside the adapter folder only, so
+                        # `.cursor/skills/...` never matches a rule named `skills`.
+                        $inDir = (Get-InstallerRelativePath -BasePath $abs -ChildPath $f.FullName).Replace('\', '/')
+                        $own = @($inDir.Split('/') | Where-Object { $names.ContainsKey([IO.Path]::GetFileNameWithoutExtension($_)) })
+                        if ($own.Count -gt 0) { $stale++ }
+                    }
+                }
+            }
+            if ($stale -gt 0) {
+                Write-Warn "  $t is not in tools, but $stale untracked file(s) in its folders are named after rule copies; they are not managed or updated."
+                Write-Warn "    Keep it: install.ps1 add -Tool $t   Drop it: delete those copies"
+                $warnings++
+            }
+            else {
+                Write-Info "  Folder of a tool outside tools: $t. Rule copies there, if any, are not managed or updated (install.ps1 add -Tool $t)."
+            }
+        }
+    }
+    return $warnings
+}
+
 function Invoke-Doctor {
     param([string]$Root)
     $manifest = Read-Manifest -Root $Root
@@ -7099,6 +7297,10 @@ function Invoke-Doctor {
     Write-Info "Tools: $(($manifest.tools) -join ', ')"
     Write-Info "Files: $($manifest.files.Count)"
     Write-Info "MCP servers: $(($manifest.mcpServers) -join ', ')"
+
+    Write-Section 'Release version and adapters'
+    $doctorWarnings = Test-ManifestAdapterConsistency -Root $Root -Manifest $manifest
+    if ($doctorWarnings -eq 0) { Write-Info 'OK — every managed copy belongs to an installed tool and the current version.' }
 
     Write-Section 'File integrity'
     $verify = Invoke-Verify -Root $Root -Manifest $manifest
