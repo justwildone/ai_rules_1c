@@ -317,7 +317,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `-ObjectsFile <path>` | UTF-8 file with one object name per line (`#` comments allowed) — e.g. the list a repository `update` reported; merged with `-Objects` |
 | `-Extension <name>` | Dump extension |
 | `-AllExtensions` | Dump all extensions |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 
 #### Dump Modes
 
@@ -360,14 +360,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `-ListFile <path>` | File with path list (alternative to `-Files`) |
 | `-Extension <name>` | Load into extension |
 | `-AllExtensions` | Full load only. Supply one subdirectory per extension, each with a `Configuration.xml` declaring a unique name. `ibcmd` imports them individually. |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 | `-UpdateDB` | Update after loading. Designer combines the main load and update. Both engines update extensions separately by name. Omit for `/update1cbase` (section 3). |
 | `-ApplyCheck` / `-NoApplyCheck` | Extension applicability check after the load — off by default (section 3) |
 | `-StrictLog` | Exit 1 when the log holds silent rejections (otherwise a warning) |
 
 **A listed file set is always a partial load.** `-Files` / `-ListFile` without `-Mode` (or with `-Mode Full`, which is then ignored with a note) loads only the listed files on both engines; before this sync the 1cv8 branch defaulted to `Full` and **replaced the whole configuration**. Only a call without a list is a full load.
 
-Partial mode accepts **file paths** through exactly one of `-Files` / `-ListFile`; validate scope, existence and dependencies first. A raw platform list is UTF-8 with no blank lines. The Designer branch writes its own list, adds `-partial -updateConfigDumpInfo`, and uses `-Format`; confirm the platform supports the intended flags. It excludes service files (`ConfigDumpInfo.xml`, `ParentConfigurations.bin`) from partial loading. If those exclusions omit part of the requested change, resolve the scope instead of reporting a complete deployment. A partial load with `-AllExtensions` is refused (Designer rejects it, `ibcmd` would load every extension whole) — load extensions one by one with `-Extension`.
+Partial mode accepts **file paths** through exactly one of `-Files` / `-ListFile`; validate scope, existence and dependencies first. A raw platform list is UTF-8 with no blank lines. The Designer branch writes its own list, adds `-partial -updateConfigDumpInfo`, and uses `-Format` before 8.5.4; confirm the platform supports the intended flags. It excludes service files (`ConfigDumpInfo.xml`, `ParentConfigurations.bin`) from partial loading. If those exclusions omit part of the requested change, resolve the scope instead of reporting a complete deployment. A partial load with `-AllExtensions` is refused (Designer rejects it, `ibcmd` would load every extension whole) — load extensions one by one with `-Extension`.
 
 After an exit-0 load the log is scanned for silent rejections — metadata dropped, or a compatibility mode above the platform (`Для работы с конфигурацией необходима версия платформы не меньше …`: the objects never reach the base). They are printed as a warning; `-StrictLog` makes them exit 1. In a repository-bound base the script adds the action to three platform messages: «текущая конфигурация помещена в хранилище» (a full load is impossible — lock the objects through `1c-repository-manage` and load partially), «… не захвачен в хранилище» (lock that object; the root «Конфигурация» is needed to add or remove a top-level object), «Соединение с хранилищем конфигурации не установлено» (set `REPOSITORY_*` in `.dev.env`, or the repository server is unreachable). When the list includes `Configuration.xml` (for example after a new object is borrowed into an extension), Designer reads every object file in the directory, not only the listed ones (reported on 8.3.27 extension loads): an unlisted file that does not load, such as a borrowed form referring to an unborrowed `CommonPicture` or `StyleItem`, fails the whole load. Run `cfe-validate` on the extension directory before such a load.
 
@@ -515,7 +515,7 @@ Dumps the infobase configuration (or extension) into an **isolated directory und
 | `-AllExtensions` | Fetch all extensions into `.build/snapshots/cfe-all` |
 | `-Objects <list>` / `-ObjectsFile <path>` | Partial snapshot of selected metadata objects (`scope: partial`) |
 | `-Incremental` | Reuse existing snapshot `ConfigDumpInfo.xml` via `db-dump-xml -Mode Changes` (falls back to full staging if absent) |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 | `-Json` | Emit machine-readable JSON metadata (`snapshotDir`, `target`, `scope`, `fileCount`, `descriptorName`, `descriptorUuid`, ...) to stdout |
 
 Connection parameters (`-InfoBasePath` or `-InfoBaseServer` + `-InfoBaseRef`, `-UserName`, `-Password`) may be omitted when `.dev.env` defines `INFOBASE_PATH` / `INFOBASE_KIND` (plus optional `IB_USER` / `IB_PASSWORD`); explicit flags always override `.dev.env`.

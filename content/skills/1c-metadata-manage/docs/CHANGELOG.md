@@ -253,6 +253,10 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Local fix `2026-12-19` — `-Format` on platform 8.5.4+
+
+`db-dump-xml` v1.32 → **v1.33**, `db-load-xml` v1.47 → **v1.48**, `db-load-git` v1.45 → **v1.46**. Platform 8.5.4 removed `-format` from `/DumpConfigToFiles` and `/LoadConfigFromFiles` together with the flat format ([1C release notes](https://dl04.1c.ru/content/Platform/8_5_4_2072/1cv8upd_8_5_4_2072.htm)). The [onec-ops](https://github.com/guesto/onec-ops/blob/v1.2.0/docs/v0.12.1.md) author saw 8.5.4.2072 ignore `-Format Plain` and write a hierarchical dump with exit code 0. The three scripts now read the build from the platform path: on 8.5.4+ they do not pass the key and refuse `Plain` before any launch. Earlier builds, and a path without a build number, keep the previous command line. `epf-dump` is unchanged: the release notes do not list `/DumpExternalDataProcessorOrReportToFiles`. Checked with a fake platform only; 8.5.4 is not installed here.
+
 ### Upstream sync 2026-12-16 (5d65818) — `db-create` under `ibcmd`
 
 [`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `db-create` v1.25 → **v1.28** (upstream numbering; the deferred `secret://` resolver of upstream v1.26 is still not taken, see "Upstream review 2026-12-08" below).
@@ -366,6 +370,15 @@ The PowerShell scripts under `tools/1c-db-ops/scripts/` were refreshed from [Nik
 - **db-list** — already fully described in Part 1 of this doc (registry of `.v8-project.json`). It is a no-script skill in upstream — the agent reads / writes the JSON directly. No script files were added under `tools/`.
 
 ## epf-manage.md
+
+### Local fix `2026-12-18` — common pictures and the stub format version
+
+`stub-db-create` (header stays v1.23; upstream v1.24 has neither change):
+
+- **Common pictures named by forms.** A command or item picture `<xr:Ref>CommonPicture.<Name></xr:Ref>` is resolved by name while `Form.xml` is read — by the configuration loader for the check copy (`-EmbedSourceFile`) and by the external loader for the build itself. The stub had no common pictures, so a correct form failed with «Исключение XDTO произошло при чтении файла …Form.xml» (with the default checks the build stopped at «платформа не приняла исходники при подготовке проверки»; without `-InfoBasePath` the build failed too). The scan now collects those names and the stub gets an empty `CommonPicture` of each name.
+- **Stub format = source format.** The stub took `min(source version, 2.17)`; the check copy keeps the source version, so 2.18+ sources produced a mixed-version configuration. The stub now takes the source version (2.13–2.16 as before, 2.18+ no longer capped); `2.17` only when no version can be read. Compatibility mode is unchanged (`Version8_3_24` from 2.17 up).
+
+Measured with `epf-build` default checks, no infobase, a form with a `CommonPicture` command picture and a `CatalogRef` attribute: 2.20 on 8.3.27.2130 failed before the fix with the XDTO exception and builds after it; 2.16 and 2.17 on 8.3.27.2130 and 2.21 on 8.5.1.1522 build as well.
 
 ### Upstream review 2026-12-08 (6083b02) — nothing taken
 
